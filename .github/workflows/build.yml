@@ -136,6 +136,7 @@ jobs:
         run: |
           set -o pipefail
           ADDITIONAL_HOST_TOOLS="nproc readlink rm" \
+            SKIP_MRPROPER=1 \
             BUILD_CONFIG=kernel-5.10/build.config.oplus6895 \
             HERMETIC_TOOLCHAIN=0 \
             build/build.sh -j2 2>&1 | tee kernel-build.log
