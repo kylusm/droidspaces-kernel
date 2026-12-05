@@ -38,8 +38,15 @@ jobs:
             https://github.com/V1NAY007/android_kernel_modules_oplus_mt6895.git \
             "$RUNNER_TEMP/mt6895-kernel-modules"
 
-          mkdir -p kernel-5.10/vendor
-          cp -a "$RUNNER_TEMP/mt6895-kernel-modules/vendor/." kernel-5.10/vendor/
+          # These source-tree symlinks resolve vendor/ from the workspace root:
+          # kernel/oplus_cpu -> ../../vendor/oplus/kernel/cpu
+          # drivers/android/oplus_binder -> ../../../vendor/oplus/kernel/ipc
+          mkdir -p "$GITHUB_WORKSPACE/vendor"
+          cp -a "$RUNNER_TEMP/mt6895-kernel-modules/vendor/." "$GITHUB_WORKSPACE/vendor/"
+          ln -s ../vendor kernel-5.10/vendor
+
+          test -f kernel-5.10/kernel/oplus_cpu/sched/Kconfig
+          test -f kernel-5.10/drivers/android/oplus_binder/Makefile
 
           git clone --depth=1 --branch lineage-23.2 \
             https://github.com/oplus-mt6895/android_device_oplus_zephyr.git \
