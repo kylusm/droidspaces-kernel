@@ -167,11 +167,28 @@ jobs:
           CONFIG="$KERNEL_OUT/.config"
 
           test -s "$CONFIG"
-          for option in SYSVIPC POSIX_MQUEUE IPC_NS PID_NS DEVTMPFS; do
+          # Verify the complete Droidspaces GKI 5.10 recommendation set.
+          for option in \
+            SYSVIPC POSIX_MQUEUE IPC_NS PID_NS DEVTMPFS \
+            NETFILTER_XT_MATCH_ADDRTYPE USER_NS \
+            IP6_NF_NAT IP6_NF_TARGET_MASQUERADE MACVLAN \
+            IP_NF_TARGET_REJECT IP6_NF_TARGET_REJECT \
+            NETFILTER_XT_TARGET_LOG NETFILTER_XT_MATCH_RECENT \
+            IP_SET IP_SET_HASH_IP IP_SET_HASH_NET NETFILTER_XT_SET \
+            TMPFS_POSIX_ACL TMPFS_XATTR; do
             grep -qx "CONFIG_${option}=y" "$CONFIG" || {
-              echo "Required option CONFIG_${option} is not enabled"
+              echo "Droidspaces GKI option CONFIG_${option} is not enabled"
               exit 1
             }
+          done
+
+          # These two options are intentionally excluded by the GKI guide:
+          # enabling them changes kABI and can break prebuilt vendor modules.
+          for option in CFS_BANDWIDTH CGROUP_PIDS; do
+            if grep -Eq "^CONFIG_${option}=[ym]$" "$CONFIG"; then
+              echo "Unsafe optional kABI-changing option CONFIG_${option} is enabled"
+              exit 1
+            fi
           done
 
           test -s "$DIST_DIR/Image.gz"
