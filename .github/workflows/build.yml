@@ -121,12 +121,12 @@ jobs:
 
           kernel = pathlib.Path("kernel-5.10")
           config = (kernel / "build.config.oplus6895").read_text()
-          module_paths = re.findall(r"^\\s*(vendor/[^\\s\"]+)\\s*$", config, re.M)
+          module_paths = re.findall(r"^\s*(vendor/[^\s\"]+)\s*$", config, re.M)
           missing = [p for p in module_paths if not (kernel / p).is_dir()]
 
           if missing:
               print("Missing external module source directories:")
-              print("\\n".join(missing))
+              print("\n".join(missing))
               sys.exit(1)
 
           print(f"Verified {len(module_paths)} external module source directories.")
@@ -135,7 +135,8 @@ jobs:
       - name: Build kernel and external modules
         run: |
           set -o pipefail
-          BUILD_CONFIG=kernel-5.10/build.config.oplus6895 \
+          ADDITIONAL_HOST_TOOLS="nproc readlink rm" \
+            BUILD_CONFIG=kernel-5.10/build.config.oplus6895 \
             HERMETIC_TOOLCHAIN=1 \
             build/build.sh -j2 2>&1 | tee kernel-build.log
 
@@ -143,7 +144,7 @@ jobs:
         run: |
           set -euxo pipefail
 
-          KERNEL_OUT="out/android12-5.10"
+          KERNEL_OUT="out/android12-5.10/kernel-5.10"
           DIST_DIR="out/android12-5.10/dist"
           CONFIG="$KERNEL_OUT/.config"
 
