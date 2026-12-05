@@ -1,0 +1,204 @@
+name: MT6895 Droidspaces Kernel Build
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build Linux 5.10.260 for MT6895
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+
+    steps:
+      - name: Checkout workflow repository
+        uses: actions/checkout@v6
+
+      - name: Install host dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            bc bison build-essential ca-certificates ccache curl file flex git \
+            libelf-dev libncurses-dev libssl-dev lz4 perl python3 rsync \
+            unzip zip zlib1g-dev xz-utils
+
+      - name: Fetch the requested kernel and device sources
+        run: |
+          set -euxo pipefail
+
+          git clone --depth=1 --branch upstream-test \
+            https://github.com/V1NAY007/android_kernel_oplus_mt6895.git kernel-5.10
+
+          git clone --depth=1 --branch upstream-test \
+            https://github.com/V1NAY007/android_kernel_modules_oplus_mt6895.git \
+            "$RUNNER_TEMP/mt6895-kernel-modules"
+
+          mkdir -p kernel-5.10/vendor
+          cp -a "$RUNNER_TEMP/mt6895-kernel-modules/vendor/." kernel-5.10/vendor/
+
+          git clone --depth=1 --branch lineage-23.2 \
+            https://github.com/oplus-mt6895/android_device_oplus_zephyr.git \
+            "$RUNNER_TEMP/zephyr-device"
+
+          grep -q '^BOARD_KERNEL_IMAGE_NAME := Image.gz' \
+            "$RUNNER_TEMP/zephyr-device/BoardConfig.mk"
+          grep -q 'mt6895.dtb' "$RUNNER_TEMP/zephyr-device/BoardConfig.mk"
+
+      - name: Fetch Android 12.0 kernel build tools
+        run: |
+          set -euxo pipefail
+
+          git clone --depth=1 --branch master-kernel-build-2021 \
+            https://android.googlesource.com/kernel/build build
+
+          mkdir -p prebuilts-master/clang/host/linux-x86
+          git clone --depth=1 --branch master-kernel-build-2021 \
+            https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86 \
+            prebuilts-master/clang/host/linux-x86
+
+          mkdir -p prebuilts/gcc/linux-x86/host
+          git clone --depth=1 --branch master-kernel-build-2021 \
+            https://android.googlesource.com/platform/prebuilts/gcc/linux-x86/host/x86_64-linux-glibc2.17-4.8 \
+            prebuilts/gcc/linux-x86/host/x86_64-linux-glibc2.17-4.8
+
+          mkdir -p prebuilts
+          git clone --depth=1 --branch master-kernel-build-2021 \
+            https://android.googlesource.com/platform/prebuilts/build-tools \
+            prebuilts/build-tools
+
+          git clone --depth=1 --branch master-kernel-build-2021 \
+            https://android.googlesource.com/kernel/prebuilts/build-tools \
+            prebuilts/kernel-build-tools
+
+          test -x prebuilts-master/clang/host/linux-x86/clang-r416183b/bin/clang
+          test -x build/build.sh
+          test -x build/build-tools/path/linux-x86/bc
+
+      - name: Apply Droidspaces GKI 5.10 ABI patches
+        env:
+          DROIDSPACES_COMMIT: 624c9c55c59a7187f84ec8bb6d01865d46506024
+        run: |
+          set -euxo pipefail
+
+          PATCH_BASE="https://raw.githubusercontent.com/ravindu644/Droidspaces-OSS/$DROIDSPACES_COMMIT/Documentation/resources/kernel-patches/GKI/below-kernel-6.12"
+          mkdir -p "$RUNNER_TEMP/droidspaces-patches"
+
+          curl -fL "$PATCH_BASE/001.GKI-below-6.12-fix_sysvipc_kabi_6_7_8.patch" \
+            -o "$RUNNER_TEMP/droidspaces-patches/001-sysvipc-kabi.patch"
+          curl -fL "$PATCH_BASE/002.5.10_or_lower_use_android_abi_padding_for_posix_mqueue.patch" \
+            -o "$RUNNER_TEMP/droidspaces-patches/002-posix-mqueue-kabi.patch"
+
+          git -C kernel-5.10 apply --check \
+            "$RUNNER_TEMP/droidspaces-patches/001-sysvipc-kabi.patch"
+          git -C kernel-5.10 apply --check \
+            "$RUNNER_TEMP/droidspaces-patches/002-posix-mqueue-kabi.patch"
+
+          git -C kernel-5.10 apply \
+            "$RUNNER_TEMP/droidspaces-patches/001-sysvipc-kabi.patch"
+          git -C kernel-5.10 apply \
+            "$RUNNER_TEMP/droidspaces-patches/002-posix-mqueue-kabi.patch"
+
+      - name: Enable Droidspaces kernel options
+        run: |
+          set -euxo pipefail
+
+          DEFCONFIG="kernel-5.10/arch/arm64/configs/gki_defconfig"
+
+          bash kernel-5.10/scripts/config --file "$DEFCONFIG" \
+            --enable SYSVIPC \
+            --enable POSIX_MQUEUE \
+            --enable IPC_NS \
+            --enable PID_NS \
+            --enable DEVTMPFS \
+            --enable NETFILTER_XT_MATCH_ADDRTYPE \
+            --enable USER_NS \
+            --enable IP6_NF_NAT \
+            --enable IP6_NF_TARGET_MASQUERADE \
+            --enable MACVLAN \
+            --enable IP_NF_TARGET_REJECT \
+            --enable IP6_NF_TARGET_REJECT \
+            --enable NETFILTER_XT_TARGET_LOG \
+            --enable NETFILTER_XT_MATCH_RECENT \
+            --enable IP_SET \
+            --enable IP_SET_HASH_IP \
+            --enable IP_SET_HASH_NET \
+            --enable NETFILTER_XT_SET \
+            --enable TMPFS_POSIX_ACL \
+            --enable TMPFS_XATTR
+
+          python3 - <<'PY'
+          import pathlib
+          import re
+          import sys
+
+          kernel = pathlib.Path("kernel-5.10")
+          config = (kernel / "build.config.oplus6895").read_text()
+          module_paths = re.findall(r"^\\s*(vendor/[^\\s\"]+)\\s*$", config, re.M)
+          missing = [p for p in module_paths if not (kernel / p).is_dir()]
+
+          if missing:
+              print("Missing external module source directories:")
+              print("\\n".join(missing))
+              sys.exit(1)
+
+          print(f"Verified {len(module_paths)} external module source directories.")
+          PY
+
+      - name: Build kernel and external modules
+        run: |
+          set -o pipefail
+          BUILD_CONFIG=kernel-5.10/build.config.oplus6895 \
+            HERMETIC_TOOLCHAIN=1 \
+            build/build.sh -j2 2>&1 | tee kernel-build.log
+
+      - name: Verify build and Droidspaces configuration
+        run: |
+          set -euxo pipefail
+
+          KERNEL_OUT="out/android12-5.10/kernel-5.10"
+          DIST_DIR="out/android12-5.10/dist"
+          CONFIG="$KERNEL_OUT/.config"
+
+          test -s "$CONFIG"
+          for option in SYSVIPC POSIX_MQUEUE IPC_NS PID_NS DEVTMPFS; do
+            grep -qx "CONFIG_${option}=y" "$CONFIG" || {
+              echo "Required option CONFIG_${option} is not enabled"
+              exit 1
+            }
+          done
+
+          test -s "$DIST_DIR/Image.gz"
+          test -s "$DIST_DIR/mt6895.dtb"
+          find "$DIST_DIR" -type f -name '*.ko' -print -quit | grep -q .
+
+          cp "$CONFIG" "$DIST_DIR/droidspaces-final.config"
+          cp kernel-build.log "$DIST_DIR/kernel-build.log"
+
+          {
+            echo "Kernel repository: V1NAY007/android_kernel_oplus_mt6895"
+            echo "Kernel branch: upstream-test"
+            echo "Kernel commit: $(git -C kernel-5.10 rev-parse HEAD)"
+            echo "External modules: V1NAY007/android_kernel_modules_oplus_mt6895"
+            echo "External modules branch: upstream-test"
+            echo "Modules commit: $(git -C "$RUNNER_TEMP/mt6895-kernel-modules" rev-parse HEAD)"
+            echo "Device tree: oplus-mt6895/android_device_oplus_zephyr"
+            echo "Device tree branch: lineage-23.2"
+            echo "Device tree commit: $(git -C "$RUNNER_TEMP/zephyr-device" rev-parse HEAD)"
+            echo "Droidspaces patch commit: $DROIDSPACES_COMMIT"
+            echo "Compiler: clang-r416183b"
+          } > "$DIST_DIR/BUILD_INFO.txt"
+
+          tar -czf mt6895-droidspaces-kernel.tar.gz -C out/android12-5.10 dist
+
+      - name: Upload kernel artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: MT6895-Droidspaces-Kernel
+          path: mt6895-droidspaces-kernel.tar.gz
+          if-no-files-found: error
+          retention-days: 14
