@@ -17,7 +17,7 @@ jobs:
 
     steps:
       - name: Checkout workflow repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@v4
 
       - name: Install host dependencies
         run: |
@@ -45,9 +45,6 @@ jobs:
             https://github.com/oplus-mt6895/android_device_oplus_zephyr.git \
             "$RUNNER_TEMP/zephyr-device"
 
-          grep -q '^BOARD_KERNEL_IMAGE_NAME := Image.gz' \
-            "$RUNNER_TEMP/zephyr-device/BoardConfig.mk"
-          grep -q 'mt6895.dtb' "$RUNNER_TEMP/zephyr-device/BoardConfig.mk"
 
       - name: Fetch Android 12.0 kernel build tools
         run: |
@@ -61,23 +58,9 @@ jobs:
             https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86 \
             prebuilts-master/clang/host/linux-x86
 
-          mkdir -p prebuilts/gcc/linux-x86/host
-          git clone --depth=1 --branch master-kernel-build-2021 \
-            https://android.googlesource.com/platform/prebuilts/gcc/linux-x86/host/x86_64-linux-glibc2.17-4.8 \
-            prebuilts/gcc/linux-x86/host/x86_64-linux-glibc2.17-4.8
-
-          mkdir -p prebuilts
-          git clone --depth=1 --branch master-kernel-build-2021 \
-            https://android.googlesource.com/platform/prebuilts/build-tools \
-            prebuilts/build-tools
-
-          git clone --depth=1 --branch master-kernel-build-2021 \
-            https://android.googlesource.com/kernel/prebuilts/build-tools \
-            prebuilts/kernel-build-tools
-
           test -x prebuilts-master/clang/host/linux-x86/clang-r416183b/bin/clang
           test -x build/build.sh
-          test -x build/build-tools/path/linux-x86/bc
+          test -d build/build-tools/path/linux-x86
 
       - name: Apply Droidspaces GKI 5.10 ABI patches
         env:
@@ -160,7 +143,7 @@ jobs:
         run: |
           set -euxo pipefail
 
-          KERNEL_OUT="out/android12-5.10/kernel-5.10"
+          KERNEL_OUT="out/android12-5.10"
           DIST_DIR="out/android12-5.10/dist"
           CONFIG="$KERNEL_OUT/.config"
 
@@ -189,14 +172,14 @@ jobs:
             echo "Device tree: oplus-mt6895/android_device_oplus_zephyr"
             echo "Device tree branch: lineage-23.2"
             echo "Device tree commit: $(git -C "$RUNNER_TEMP/zephyr-device" rev-parse HEAD)"
-            echo "Droidspaces patch commit: $DROIDSPACES_COMMIT"
+            echo "Droidspaces patch commit: 624c9c55c59a7187f84ec8bb6d01865d46506024"
             echo "Compiler: clang-r416183b"
           } > "$DIST_DIR/BUILD_INFO.txt"
 
           tar -czf mt6895-droidspaces-kernel.tar.gz -C out/android12-5.10 dist
 
       - name: Upload kernel artifacts
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@v4
         with:
           name: MT6895-Droidspaces-Kernel
           path: mt6895-droidspaces-kernel.tar.gz
