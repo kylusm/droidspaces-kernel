@@ -65,7 +65,7 @@ jobs:
           # The build.sh wrappers in build/build-tools/path/linux-x86 invoke
           # the matching Android 12 prebuilts from this repository.
           mkdir -p prebuilts
-          git clone --depth=1 --branch android12--mainline-release \
+          git clone --depth=1 --branch android12-release \
             https://android.googlesource.com/platform/prebuilts/build-tools \
             prebuilts/build-tools
           test -x prebuilts/build-tools/linux-x86/bin/bison
