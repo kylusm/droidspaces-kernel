@@ -1,0 +1,198 @@
+name: Package shared Zephyr kernel outputs
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_run_id:
+        description: Successful kernel build run ID
+        required: true
+        type: string
+        default: "49250962911"
+      artifact_name:
+        description: Kernel distribution artifact name
+        required: true
+        type: string
+        default: "droidspaces-mt6895-kernel-10"
+  workflow_run:
+    workflows:
+      - Build MT6895 kernel
+    types:
+      - completed
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  package:
+    if: >-
+      ${{ github.event_name == 'workflow_dispatch' ||
+          (github.event.workflow_run.conclusion == 'success' &&
+           github.event.workflow_run.head_branch == 'main') }}
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+
+    env:
+      SOURCE_RUN_ID: ${{ inputs.source_run_id || github.event.workflow_run.id }}
+      SOURCE_ARTIFACT_NAME: ${{ inputs.artifact_name || format('droidspaces-mt6895-kernel-{0}', github.event.workflow_run.run_number) }}
+
+    steps:
+      - name: Download compiled kernel distribution
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ env.SOURCE_ARTIFACT_NAME }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          repository: ${{ github.repository }}
+          run-id: ${{ env.SOURCE_RUN_ID }}
+          path: input-dist
+
+      - name: Fetch shared Zephyr manifests and UAPI headers
+        run: |
+          git clone --depth=1 --filter=blob:none --sparse --branch upstream-test-5.10.260 \
+            https://github.com/V1NAY007/android_device_oplus_zephyr-kernel.git device-kernel-reference
+          git -C device-kernel-reference sparse-checkout set --no-cone \
+            /kernel-headers/usr/** \
+            /modules/vendor_dlkm.modules.load \
+            /modules/vendor_ramdisk.modules.load \
+            /modules/vendor_ramdisk.modules.load.recovery
+          test -s device-kernel-reference/modules/vendor_dlkm.modules.load
+          test -s device-kernel-reference/modules/vendor_ramdisk.modules.load
+          test -s device-kernel-reference/modules/vendor_ramdisk.modules.load.recovery
+          test -d device-kernel-reference/kernel-headers/usr
+
+      - name: Validate shared module load lists against newly built modules
+        id: validate
+        run: |
+          set -euo pipefail
+          REPORT="$RUNNER_TEMP/zephyr-package-validation.txt"
+          : > "$REPORT"
+
+          test -s input-dist/Image.gz
+          test -s input-dist/mt6895.dtb
+
+          shopt -s nullglob
+          modules=(input-dist/*.ko)
+          if [ "${#modules[@]}" -eq 0 ]; then
+            echo "FAIL: No kernel modules were found in the build artifact." | tee -a "$REPORT"
+            echo "compatible=false" >> "$GITHUB_OUTPUT"
+            exit 1
+          fi
+
+          {
+            echo "Shared Zephyr kernel package validation"
+            echo "Source build run: $SOURCE_RUN_ID"
+            echo "Source artifact: $SOURCE_ARTIFACT_NAME"
+            echo "Built Image.gz: present"
+            echo "Built mt6895.dtb: present"
+            echo "Built .ko files: ${#modules[@]}"
+            echo
+          } >> "$REPORT"
+
+          missing=0
+          for list in \
+            device-kernel-reference/modules/vendor_dlkm.modules.load \
+            device-kernel-reference/modules/vendor_ramdisk.modules.load \
+            device-kernel-reference/modules/vendor_ramdisk.modules.load.recovery; do
+            echo "[$(basename "$list")]" | tee -a "$REPORT"
+            count=0
+            while IFS= read -r module || [ -n "$module" ]; do
+              module="${module%$'\r'}"
+              [ -n "$module" ] || continue
+              count=$((count + 1))
+              if [ ! -s "input-dist/$module" ]; then
+                echo "MISSING $module" | tee -a "$REPORT"
+                missing=$((missing + 1))
+              fi
+            done < "$list"
+            echo "Entries: $count" | tee -a "$REPORT"
+            echo >> "$REPORT"
+          done
+
+          echo "Total missing module references: $missing" | tee -a "$REPORT"
+          if [ "$missing" -ne 0 ]; then
+            echo "compatible=false" >> "$GITHUB_OUTPUT"
+            echo "::error::The build output does not contain every module required by the shared Zephyr load lists."
+            exit 1
+          fi
+
+          echo "compatible=true" >> "$GITHUB_OUTPUT"
+          cat "$REPORT" >> "$GITHUB_STEP_SUMMARY"
+          mkdir -p package/zephyr-kernel/dtb package/zephyr-kernel/modules package/zephyr-kernel/kernel-headers
+          cp input-dist/Image.gz package/zephyr-kernel/Image.gz
+          cp input-dist/mt6895.dtb package/zephyr-kernel/dtb/mt6895.dtb
+          cp input-dist/*.ko package/zephyr-kernel/modules/
+          cp device-kernel-reference/modules/vendor_dlkm.modules.load package/zephyr-kernel/modules/
+          cp device-kernel-reference/modules/vendor_ramdisk.modules.load package/zephyr-kernel/modules/
+          cp device-kernel-reference/modules/vendor_ramdisk.modules.load.recovery package/zephyr-kernel/modules/
+          cp -a device-kernel-reference/kernel-headers/usr package/zephyr-kernel/kernel-headers/
+
+          cp input-dist/droidspaces-kernel.config package/zephyr-kernel/ 2>/dev/null || true
+          cp input-dist/DROIDSPACES_CONFIG_CHECK.txt package/zephyr-kernel/ 2>/dev/null || true
+          cp "$REPORT" package/zephyr-kernel/PACKAGE_VALIDATION.txt
+
+          cat > package/zephyr-kernel/BOOT_IMAGE_PARAMETERS.txt <<'EOF'
+          Shared device-tree reference: V1NAY007/android_device_oplus_zephyr (lunaris)
+          BOARD_BOOT_HEADER_VERSION=4
+          BOARD_KERNEL_BASE=0x3fff8000
+          BOARD_KERNEL_OFFSET=0x00008000
+          BOARD_KERNEL_PAGESIZE=4096
+          BOARD_TAGS_OFFSET=0x07c88000
+          BOARD_RAMDISK_OFFSET=0x26f08000
+          BOARD_RAMDISK_USE_LZ4=true
+          BOARD_KERNEL_IMAGE_NAME=Image.gz
+          BOARD_INCLUDE_DTB_IN_BOOTIMG=true
+          BOARD_PREBUILT_DTBIMAGE_DIR=dtb
+
+          This is an integration package for the shared Zephyr device tree.
+          It is not a boot.img, vendor_boot.img, recovery image, or flashable ZIP.
+          The ROM build system must assemble boot/vendor_boot with the matching
+          vendor ramdisk and bootconfig for the target installed firmware.
+          EOF
+
+          cat > package/zephyr-kernel/README.txt <<EOF
+          MT6895 / Zephyr shared kernel integration package
+
+          Contents:
+            Image.gz                         built kernel image
+            dtb/mt6895.dtb                   built MT6895 device tree blob
+            modules/*.ko                     modules from this kernel build
+            modules/*.modules.load           shared Zephyr module load manifests
+            kernel-headers/usr/              UAPI headers from the matching 5.10.260 device-kernel reference tree
+            droidspaces-kernel.config        final resolved kernel configuration
+            DROIDSPACES_CONFIG_CHECK.txt     Droidspaces option check report
+            PACKAGE_VALIDATION.txt            module-manifest compatibility report
+            BOOT_IMAGE_PARAMETERS.txt         shared device-tree boot parameters
+
+          Sources:
+            kernel: V1NAY007/android_kernel_oplus_mt6895 @ upstream-test
+            external modules: V1NAY007/android_kernel_modules_oplus_mt6895 @ upstream-test
+            device tree: V1NAY007/android_device_oplus_zephyr
+            device-kernel reference: V1NAY007/android_device_oplus_zephyr-kernel @ upstream-test-5.10.260
+
+          Install path in the shared device tree:
+            device/oplus/zephyr-kernel/
+
+          Do not flash these files directly. Build boot.img and vendor_boot.img
+          through the matching Android device build configuration, or validate
+          the original images and ramdisk before any repacking.
+          EOF
+
+          (cd package && zip -qr zephyr-kernel-package.zip zephyr-kernel)
+
+      - name: Upload validation report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: zephyr-package-validation-${{ github.run_number }}
+          path: ${{ runner.temp }}/zephyr-package-validation.txt
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Upload shared Zephyr integration package
+        if: steps.validate.outcome == 'success' && steps.validate.outputs.compatible == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: zephyr-kernel-package-${{ github.run_number }}
+          path: package/zephyr-kernel-package.zip
+          if-no-files-found: error
+          retention-days: 14
