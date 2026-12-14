@@ -71,7 +71,15 @@ jobs:
           HERMETIC_TOOLCHAIN: "0"
         run: |
           echo "HERMETIC_TOOLCHAIN=$HERMETIC_TOOLCHAIN"
-          command -v mkdir nproc readlink rm
+          command -v mkdir nproc readlink rm bison flex
+          # The Android build-tools path contains wrappers for prebuilts that
+          # are not present in this checkout. Use the distro generators that
+          # were installed by the dependencies step instead.
+          tool_path="build/build-tools/path/linux-x86"
+          ln -sf /usr/bin/bison "$tool_path/bison"
+          ln -sf /usr/bin/flex "$tool_path/flex"
+          "$tool_path/bison" --version | head -n 1
+          "$tool_path/flex" --version
           build/build.sh
 
       - name: Verify build outputs
