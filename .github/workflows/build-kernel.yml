@@ -56,6 +56,12 @@ jobs:
           git -C prebuilts-master/clang/host/linux-x86 sparse-checkout set clang-r416183b
           test -x prebuilts-master/clang/host/linux-x86/clang-r416183b/bin/clang
 
+          # build.sh's final distribution stage requires Android's soong_zip.
+          git clone --depth=1 --filter=blob:none --sparse --branch android12-release \
+            https://android.googlesource.com/platform/prebuilts/build-tools prebuilts/build-tools
+          git -C prebuilts/build-tools sparse-checkout set --no-cone /linux-x86/bin/soong_zip
+          test -x prebuilts/build-tools/linux-x86/bin/soong_zip
+
       - name: Apply Droidspaces ABI patches and configure GKI
         run: |
           chmod +x scripts/prepare-droidspaces.sh
@@ -78,8 +84,10 @@ jobs:
           tool_path="build/build-tools/path/linux-x86"
           ln -sf /usr/bin/bison "$tool_path/bison"
           ln -sf /usr/bin/flex "$tool_path/flex"
+          ln -sf "$ROOT_DIR/prebuilts/build-tools/linux-x86/bin/soong_zip" "$tool_path/soong_zip"
           "$tool_path/bison" --version | head -n 1
           "$tool_path/flex" --version
+          test -x "$tool_path/soong_zip"
           build/build.sh
 
       - name: Verify build outputs
