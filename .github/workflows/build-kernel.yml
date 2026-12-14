@@ -1,0 +1,92 @@
+name: Build MT6895 kernel
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - ".github/workflows/**"
+      - "scripts/**"
+      - "README.md"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mt6895-kernel-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Droidspaces GKI build
+    runs-on: ubuntu-22.04
+    timeout-minutes: 360
+
+    steps:
+      - name: Checkout build configuration
+        uses: actions/checkout@v4
+
+      - name: Free runner disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost
+          sudo rm -rf /usr/local/lib/android/sdk
+          sudo apt-get clean
+          df -h
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            bc bison build-essential ccache curl flex git libelf-dev \
+            libncurses-dev libssl-dev lz4 python3 python-is-python3 \
+            rsync unzip zip zstd
+          df -h
+
+      - name: Fetch kernel and external modules
+        run: |
+          git clone --depth=1 --branch upstream-test \
+            https://github.com/V1NAY007/android_kernel_oplus_mt6895.git kernel-5.10
+          git clone --depth=1 --branch upstream-test \
+            https://github.com/V1NAY007/android_kernel_modules_oplus_mt6895.git modules-src
+          mkdir -p vendor
+          cp -a modules-src/vendor/. vendor/
+
+      - name: Fetch Android 12 kernel build tools
+        run: |
+          git clone --depth=1 --branch android12-5.10 \
+            https://android.googlesource.com/kernel/build build
+          git clone --depth=1 --filter=blob:none --sparse --branch android12-release \
+            https://android.googlesource.com/platform/prebuilts-master prebuilts-master
+          git -C prebuilts-master sparse-checkout set clang/host/linux-x86/clang-r416183b
+          test -x prebuilts-master/clang/host/linux-x86/clang-r416183b/bin/clang
+
+      - name: Apply Droidspaces ABI patches and configure GKI
+        run: |
+          chmod +x scripts/prepare-droidspaces.sh
+          scripts/prepare-droidspaces.sh
+
+      - name: Build kernel and external modules
+        env:
+          BUILD_CONFIG: kernel-5.10/build.config.oplus6895
+          ROOT_DIR: ${{ github.workspace }}
+        run: |
+          build/build.sh
+
+      - name: Verify build outputs
+        if: always()
+        run: |
+          echo "Available output files:"
+          find out -maxdepth 5 -type f \( -name 'Image.gz' -o -name '*.dtb' -o -name '*.ko' \) -print 2>/dev/null | head -200 || true
+          if [ -f out/android12-5.10/dist/Image.gz ]; then
+            file out/android12-5.10/dist/Image.gz
+          fi
+
+      - name: Upload kernel distribution
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: droidspaces-mt6895-kernel-${{ github.run_number }}
+          path: out/android12-5.10/dist/
+          if-no-files-found: warn
+          retention-days: 14
