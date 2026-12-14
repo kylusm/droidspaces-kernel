@@ -68,6 +68,7 @@ jobs:
           scripts/prepare-droidspaces.sh
 
       - name: Build kernel and external modules
+        id: build_kernel
         env:
           BUILD_CONFIG: kernel-5.10/build.config.oplus6895
           ROOT_DIR: ${{ github.workspace }}
@@ -90,14 +91,98 @@ jobs:
           test -x "$tool_path/soong_zip"
           build/build.sh
 
-      - name: Verify build outputs
+      - name: Verify build outputs and Droidspaces config
         if: always()
+        env:
+          BUILD_OUTCOME: ${{ steps.build_kernel.outcome }}
         run: |
           echo "Available output files:"
           find out -maxdepth 5 -type f \( -name 'Image.gz' -o -name '*.dtb' -o -name '*.ko' \) -print 2>/dev/null | head -200 || true
-          if [ -f out/android12-5.10/dist/Image.gz ]; then
-            file out/android12-5.10/dist/Image.gz
+
+          if [ "$BUILD_OUTCOME" != "success" ]; then
+            echo "Skipping final config checks because the kernel build did not complete successfully."
+            exit 0
           fi
+
+          KERNEL_OUT="out/android12-5.10/kernel-5.10"
+          DIST="out/android12-5.10/dist"
+          CONFIG="$KERNEL_OUT/.config"
+          REPORT="$DIST/DROIDSPACES_CONFIG_CHECK.txt"
+
+          test -s "$CONFIG" || { echo "::error::Final kernel .config is missing"; exit 1; }
+          test -s "$DIST/Image.gz" || { echo "::error::Image.gz is missing"; exit 1; }
+          test -s "$DIST/mt6895.dtb" || { echo "::error::mt6895.dtb is missing"; exit 1; }
+
+          cp "$CONFIG" "$DIST/droidspaces-kernel.config"
+
+          config_status() {
+            local symbol="$1"
+            if grep -qx "${symbol}=y" "$CONFIG"; then
+              printf "enabled"
+            elif grep -qx "${symbol}=m" "$CONFIG"; then
+              printf "module"
+            elif grep -qx "# ${symbol} is not set" "$CONFIG"; then
+              printf "disabled"
+            else
+              printf "not present"
+            fi
+          }
+
+          required=(
+            CONFIG_NAMESPACES
+            CONFIG_PID_NS
+            CONFIG_IPC_NS
+            CONFIG_SYSVIPC
+            CONFIG_POSIX_MQUEUE
+            CONFIG_DEVTMPFS
+          )
+          optional=(
+            CONFIG_USER_NS
+            CONFIG_MACVLAN
+            CONFIG_IP6_NF_NAT
+            CONFIG_IP6_NF_TARGET_MASQUERADE
+          )
+
+          {
+            echo "Droidspaces final kernel configuration check"
+            echo "Kernel source: V1NAY007/android_kernel_oplus_mt6895 @ upstream-test"
+            echo "Modules source: V1NAY007/android_kernel_modules_oplus_mt6895 @ upstream-test"
+            echo "Kernel release: $(cat "$KERNEL_OUT/include/config/kernel.release" 2>/dev/null || echo unknown)"
+            echo
+            echo "[Required / recommended]"
+            for symbol in "${required[@]}"; do
+              status="$(config_status "$symbol")"
+              if [ "$status" = "enabled" ]; then
+                echo "PASS $symbol=$status"
+              else
+                echo "FAIL $symbol=$status"
+              fi
+            done
+            echo
+            echo "[Optional - enabled where Kconfig dependencies allow]"
+            for symbol in "${optional[@]}"; do
+              status="$(config_status "$symbol")"
+              if [ "$status" = "enabled" ]; then
+                echo "PASS $symbol=$status"
+              else
+                echo "WARN $symbol=$status"
+              fi
+            done
+            echo
+            echo "[Intentionally not required]"
+            for symbol in CONFIG_CFS_BANDWIDTH CONFIG_CGROUP_PIDS; do
+              echo "INFO $symbol=$(config_status "$symbol")"
+            done
+          } > "$REPORT"
+
+          cat "$REPORT"
+          if grep -q '^FAIL ' "$REPORT"; then
+            echo "::error::A required Droidspaces kernel config option is not enabled."
+            exit 1
+          fi
+
+          file "$DIST/Image.gz"
+          echo "Final .config copied to $DIST/droidspaces-kernel.config"
 
       - name: Upload kernel distribution
         if: always()
