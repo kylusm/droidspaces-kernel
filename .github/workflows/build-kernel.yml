@@ -54,11 +54,13 @@ jobs:
 
       - name: Fetch Android 12 kernel build tools
         run: |
-          git clone --depth=1 --branch android12-5.10 \
+          git clone --depth=1 --branch master-kernel-build-2021 \
             https://android.googlesource.com/kernel/build build
+          mkdir -p prebuilts-master/clang/host/linux-x86
           git clone --depth=1 --filter=blob:none --sparse --branch android12-release \
-            https://android.googlesource.com/platform/prebuilts-master prebuilts-master
-          git -C prebuilts-master sparse-checkout set clang/host/linux-x86/clang-r416183b
+            https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86 \
+            prebuilts-master/clang/host/linux-x86
+          git -C prebuilts-master/clang/host/linux-x86 sparse-checkout set clang-r416183b
           test -x prebuilts-master/clang/host/linux-x86/clang-r416183b/bin/clang
 
       - name: Apply Droidspaces ABI patches and configure GKI
