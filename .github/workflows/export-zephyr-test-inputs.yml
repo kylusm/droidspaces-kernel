@@ -1,0 +1,160 @@
+name: Export existing Zephyr kernel test inputs
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - ".github/workflows/export-zephyr-test-inputs.yml"
+  workflow_dispatch:
+    inputs:
+      source_run_id:
+        description: Existing successful kernel build run ID
+        required: true
+        type: string
+        default: "49250962911"
+      artifact_name:
+        description: Existing kernel build artifact name
+        required: true
+        type: string
+        default: "droidspaces-mt6895-kernel-10"
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  export:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    env:
+      SOURCE_RUN_ID: ${{ inputs.source_run_id || '49250962911' }}
+      SOURCE_ARTIFACT_NAME: ${{ inputs.artifact_name || 'droidspaces-mt6895-kernel-10' }}
+    steps:
+      - name: Download existing successful kernel build
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ env.SOURCE_ARTIFACT_NAME }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          repository: ${{ github.repository }}
+          run-id: ${{ env.SOURCE_RUN_ID }}
+          path: input-dist
+
+      - name: Prepare bounded test-input artifacts
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          import hashlib
+          import shutil
+
+          source = Path("input-dist")
+          export = Path("export")
+          core = export / "core"
+          modules_root = export / "modules"
+          core.mkdir(parents=True, exist_ok=True)
+          modules_root.mkdir(parents=True, exist_ok=True)
+
+          required = ["Image.gz", "mt6895.dtb", "droidspaces-kernel.config",
+                      "DROIDSPACES_CONFIG_CHECK.txt"]
+          for name in required:
+              path = source / name
+              if not path.is_file() or path.stat().st_size == 0:
+                  raise SystemExit(f"Required build output missing: {name}")
+              shutil.copy2(path, core / name)
+
+          for name in ["System.map", "vmlinux.symvers", "modules.order",
+                       "modules.builtin", "modules.builtin.modinfo"]:
+              path = source / name
+              if path.is_file() and path.stat().st_size:
+                  shutil.copy2(path, core / name)
+
+          modules = sorted(source.glob("*.ko"))
+          if not modules:
+              raise SystemExit("No external kernel modules found in the existing build artifact.")
+
+          # Balance module parts by byte size so every artifact stays comfortably bounded.
+          bins = [[] for _ in range(4)]
+          sizes = [0, 0, 0, 0]
+          for path in sorted(modules, key=lambda p: p.stat().st_size, reverse=True):
+              index = min(range(4), key=lambda i: sizes[i])
+              bins[index].append(path)
+              sizes[index] += path.stat().st_size
+
+          manifest_lines = [
+              f"source_run_id={__import__('os').environ['SOURCE_RUN_ID']}",
+              f"source_artifact={__import__('os').environ['SOURCE_ARTIFACT_NAME']}",
+              f"module_count={len(modules)}",
+          ]
+          for index, paths in enumerate(bins, start=1):
+              destination = modules_root / f"part-{index}"
+              destination.mkdir(parents=True, exist_ok=True)
+              for path in sorted(paths):
+                  shutil.copy2(path, destination / path.name)
+                  digest = hashlib.sha256(path.read_bytes()).hexdigest()
+                  manifest_lines.append(f"part-{index}\t{path.name}\t{path.stat().st_size}\t{digest}")
+              print(f"part-{index}: {len(paths)} modules, {sizes[index-1]} bytes")
+
+          (export / "MODULES_SHA256_MANIFEST.txt").write_text(
+              "\n".join(manifest_lines) + "\n", encoding="utf-8"
+          )
+          (core / "SOURCE_BUILD.txt").write_text(
+              f"Source run: {__import__('os').environ['SOURCE_RUN_ID']}\n"
+              f"Source artifact: {__import__('os').environ['SOURCE_ARTIFACT_NAME']}\n"
+              f"Module files exported: {len(modules)}\n",
+              encoding="utf-8"
+          )
+          PY
+
+      - name: Upload kernel image and ABI metadata
+        uses: actions/upload-artifact@v4
+        with:
+          name: zephyr-test-kernel-core
+          path: export/core/
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 1
+
+      - name: Upload module part 1
+        uses: actions/upload-artifact@v4
+        with:
+          name: zephyr-test-kernel-modules-1
+          path: export/modules/part-1/
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 1
+
+      - name: Upload module part 2
+        uses: actions/upload-artifact@v4
+        with:
+          name: zephyr-test-kernel-modules-2
+          path: export/modules/part-2/
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 1
+
+      - name: Upload module part 3
+        uses: actions/upload-artifact@v4
+        with:
+          name: zephyr-test-kernel-modules-3
+          path: export/modules/part-3/
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 1
+
+      - name: Upload module part 4
+        uses: actions/upload-artifact@v4
+        with:
+          name: zephyr-test-kernel-modules-4
+          path: export/modules/part-4/
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 1
+
+      - name: Upload module integrity manifest
+        uses: actions/upload-artifact@v4
+        with:
+          name: zephyr-test-kernel-modules-manifest
+          path: export/MODULES_SHA256_MANIFEST.txt
+          if-no-files-found: error
+          retention-days: 7
