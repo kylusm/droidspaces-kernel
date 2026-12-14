@@ -73,6 +73,10 @@ jobs:
           BUILD_CONFIG: kernel-5.10/build.config.oplus6895
           ROOT_DIR: ${{ github.workspace }}
         run: |
+          # The Android build wrapper replaces PATH with its own tool directories.
+          # Preserve Ubuntu's system paths so nproc/readlink/rm and core utilities work.
+          sed -i '/^PATH=/ s|$|:$PATH|' build/build.sh
+          grep '^PATH=' build/build.sh
           build/build.sh
 
       - name: Verify build outputs
