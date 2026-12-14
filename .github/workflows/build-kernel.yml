@@ -66,12 +66,19 @@ jobs:
           BUILD_CONFIG: kernel-5.10/build.config.oplus6895
           ROOT_DIR: ${{ github.workspace }}
         run: |
-          # Android's build wrapper intentionally narrows PATH. Add links for
-          # required Ubuntu utilities to its first PATH directory instead of
-          # rewriting PATH assignments (which can corrupt *_PATH variables).
-          mkdir -p build/build-tools/path/linux-x86
-          for tool in nproc readlink rm; do
-            ln -sf "/usr/bin/$tool" "build/build-tools/path/linux-x86/$tool"
+          # Android's build wrapper intentionally narrows PATH to its own
+          # tool directories. Populate the first directory with links to the
+          # runner's system executables, without editing build.sh or PATH vars.
+          tool_path="build/build-tools/path/linux-x86"
+          mkdir -p "$tool_path"
+          for system_dir in /usr/bin /bin /usr/sbin /sbin; do
+            for tool in "$system_dir"/*; do
+              [ -x "$tool" ] || continue
+              name="${tool##*/}"
+              if [ ! -e "$tool_path/$name" ] && [ ! -L "$tool_path/$name" ]; then
+                ln -s "$tool" "$tool_path/$name"
+              fi
+            done
           done
           build/build.sh
 
