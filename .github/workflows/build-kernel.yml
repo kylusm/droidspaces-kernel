@@ -75,8 +75,11 @@ jobs:
         run: |
           # The Android build wrapper replaces PATH with its own tool directories.
           # Preserve Ubuntu's system paths so nproc/readlink/rm and core utilities work.
-          sed -i '/^PATH=/ s|$|:$PATH|' build/build.sh
-          grep '^PATH=' build/build.sh
+          # Android's wrapper assigns PATH with "export PATH=...", not "PATH=".
+          # Prefix system binary directories in every PATH assignment in the wrapper.
+          sed -i 's|PATH=|PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:|' build/build.sh
+          grep -n 'PATH=' build/build.sh || true
+          echo "System command lookup: $(command -v nproc) $(command -v readlink) $(command -v rm)"
           build/build.sh
 
       - name: Verify build outputs
