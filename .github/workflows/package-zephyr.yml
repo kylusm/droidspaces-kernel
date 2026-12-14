@@ -52,21 +52,20 @@ jobs:
           run-id: ${{ env.SOURCE_RUN_ID }}
           path: input-dist
 
-      - name: Fetch shared Zephyr manifests and UAPI headers
+      - name: Fetch shared Zephyr prebuilt modules and UAPI headers
         run: |
           git clone --depth=1 --filter=blob:none --sparse --branch upstream-test-5.10.260 \
             https://github.com/V1NAY007/android_device_oplus_zephyr-kernel.git device-kernel-reference
           git -C device-kernel-reference sparse-checkout set --no-cone \
             /kernel-headers/usr/** \
-            /modules/vendor_dlkm.modules.load \
-            /modules/vendor_ramdisk.modules.load \
-            /modules/vendor_ramdisk.modules.load.recovery
+            /modules/**
           test -s device-kernel-reference/modules/vendor_dlkm.modules.load
           test -s device-kernel-reference/modules/vendor_ramdisk.modules.load
           test -s device-kernel-reference/modules/vendor_ramdisk.modules.load.recovery
+          test -s device-kernel-reference/modules/conninfra.ko
           test -d device-kernel-reference/kernel-headers/usr
 
-      - name: Validate shared module load lists against newly built modules
+      - name: Validate ABI compatibility and assemble shared Zephyr package
         id: validate
         run: |
           set -euo pipefail
@@ -75,65 +74,148 @@ jobs:
 
           test -s input-dist/Image.gz
           test -s input-dist/mt6895.dtb
+          test -s input-dist/vmlinux.symvers
+          test -s input-dist/droidspaces-kernel.config
+          grep -qx 'CONFIG_MODVERSIONS=y' input-dist/droidspaces-kernel.config
+
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends kmod
 
           shopt -s nullglob
-          modules=(input-dist/*.ko)
-          if [ "${#modules[@]}" -eq 0 ]; then
-            echo "FAIL: No kernel modules were found in the build artifact." | tee -a "$REPORT"
+          built_modules=(input-dist/*.ko)
+          reference_modules=(device-kernel-reference/modules/*.ko)
+          if [ "${#built_modules[@]}" -eq 0 ] || [ "${#reference_modules[@]}" -eq 0 ]; then
+            echo "FAIL: expected built and reference module files are missing." | tee -a "$REPORT"
             echo "compatible=false" >> "$GITHUB_OUTPUT"
             exit 1
           fi
+
+          probe_new="input-dist/conninfra.ko"
+          probe_reference="device-kernel-reference/modules/conninfra.ko"
+          test -s "$probe_new"
+          test -s "$probe_reference"
+          new_vermagic="$(modinfo -F vermagic "$probe_new")"
+          reference_vermagic="$(modinfo -F vermagic "$probe_reference")"
 
           {
             echo "Shared Zephyr kernel package validation"
             echo "Source build run: $SOURCE_RUN_ID"
             echo "Source artifact: $SOURCE_ARTIFACT_NAME"
-            echo "Built Image.gz: present"
-            echo "Built mt6895.dtb: present"
-            echo "Built .ko files: ${#modules[@]}"
+            echo "Newly built .ko files: ${#built_modules[@]}"
+            echo "Preserved reference .ko files: ${#reference_modules[@]}"
+            echo "New kernel vermagic (conninfra): $new_vermagic"
+            echo "Reference module vermagic (conninfra): $reference_vermagic"
             echo
           } >> "$REPORT"
 
+          if [ "$new_vermagic" != "$reference_vermagic" ]; then
+            echo "FAIL: reference modules have a different vermagic from the new kernel." | tee -a "$REPORT"
+            echo "compatible=false" >> "$GITHUB_OUTPUT"
+            exit 1
+          fi
+
           missing=0
+          declare -A required_modules=()
           for list in \
             device-kernel-reference/modules/vendor_dlkm.modules.load \
             device-kernel-reference/modules/vendor_ramdisk.modules.load \
             device-kernel-reference/modules/vendor_ramdisk.modules.load.recovery; do
-            echo "[$(basename "$list")]" | tee -a "$REPORT"
+            echo "[$(basename "$list")]" >> "$REPORT"
             count=0
             while IFS= read -r module || [ -n "$module" ]; do
               module="${module%$'\r'}"
               [ -n "$module" ] || continue
               count=$((count + 1))
-              if [ ! -s "input-dist/$module" ]; then
-                echo "MISSING $module" | tee -a "$REPORT"
+              required_modules["$module"]=1
+              if [ ! -s "device-kernel-reference/modules/$module" ]; then
+                echo "MISSING_REFERENCE $module" | tee -a "$REPORT"
                 missing=$((missing + 1))
               fi
             done < "$list"
-            echo "Entries: $count" | tee -a "$REPORT"
-            echo >> "$REPORT"
+            echo "Entries: $count" >> "$REPORT"
           done
 
-          echo "Total missing module references: $missing" | tee -a "$REPORT"
           if [ "$missing" -ne 0 ]; then
+            echo "FAIL: reference module directory is incomplete for its own load manifests." | tee -a "$REPORT"
             echo "compatible=false" >> "$GITHUB_OUTPUT"
-            echo "::error::The build output does not contain every module required by the shared Zephyr load lists."
             exit 1
           fi
 
-          echo "compatible=true" >> "$GITHUB_OUTPUT"
-          cat "$REPORT" >> "$GITHUB_STEP_SUMMARY"
-          mkdir -p package/zephyr-kernel/dtb package/zephyr-kernel/modules package/zephyr-kernel/kernel-headers
+          # Check that every preserved module has the same kernel release and
+          # build flags as the freshly built module set.
+          vermagic_mismatches=0
+          for module in "${!required_modules[@]}"; do
+            module_path="device-kernel-reference/modules/$module"
+            module_vermagic="$(modinfo -F vermagic "$module_path")"
+            if [ "$module_vermagic" != "$new_vermagic" ]; then
+              echo "VERMAGIC_MISMATCH $module: $module_vermagic" | tee -a "$REPORT"
+              vermagic_mismatches=$((vermagic_mismatches + 1))
+            fi
+          done
+          if [ "$vermagic_mismatches" -ne 0 ]; then
+            echo "FAIL: $vermagic_mismatches referenced modules do not match the new kernel vermagic." | tee -a "$REPORT"
+            echo "compatible=false" >> "$GITHUB_OUTPUT"
+            exit 1
+          fi
+
+          # Compare imported symbol CRCs for symbols exported by the new
+          # kernel itself. Symbols provided by separate modules are not in
+          # vmlinux.symvers and are counted as external-module references.
+          declare -A kernel_crc=()
+          while read -r crc symbol rest; do
+            [[ "$crc" == 0x* && -n "${symbol:-}" ]] || continue
+            kernel_crc["$symbol"]="${crc,,}"
+          done < input-dist/vmlinux.symvers
+
+          crc_checked=0
+          crc_mismatches=0
+          crc_external=0
+          for module in "${!required_modules[@]}"; do
+            module_path="device-kernel-reference/modules/$module"
+            while read -r crc symbol rest; do
+              [[ "$crc" == 0x* && -n "${symbol:-}" ]] || continue
+              crc="${crc,,}"
+              if [[ -n "${kernel_crc[$symbol]+present}" ]]; then
+                expected="${kernel_crc[$symbol]}"
+                if [ "$crc" != "$expected" ]; then
+                  echo "CRC_MISMATCH $module $symbol module=$crc kernel=$expected" | tee -a "$REPORT"
+                  crc_mismatches=$((crc_mismatches + 1))
+                else
+                  crc_checked=$((crc_checked + 1))
+                fi
+              else
+                crc_external=$((crc_external + 1))
+              fi
+            done < <(modprobe --show-modversions "$module_path")
+          done
+
+          {
+            echo
+            echo "Kernel-export CRC matches: $crc_checked"
+            echo "Kernel-export CRC mismatches: $crc_mismatches"
+            echo "External-module symbol references not checked against vmlinux.symvers: $crc_external"
+            echo "Reference modules with matching vermagic: ${#required_modules[@]}"
+          } >> "$REPORT"
+
+          if [ "$crc_mismatches" -ne 0 ]; then
+            echo "FAIL: preserved module imports do not match the new kernel's exported symbol CRCs." | tee -a "$REPORT"
+            echo "compatible=false" >> "$GITHUB_OUTPUT"
+            exit 1
+          fi
+
+          mkdir -p package/zephyr-kernel/dtb package/zephyr-kernel/modules package/zephyr-kernel/kernel-headers package/zephyr-kernel/newly-built-modules package/zephyr-kernel/ABI
           cp input-dist/Image.gz package/zephyr-kernel/Image.gz
           cp input-dist/mt6895.dtb package/zephyr-kernel/dtb/mt6895.dtb
-          cp input-dist/*.ko package/zephyr-kernel/modules/
-          cp device-kernel-reference/modules/vendor_dlkm.modules.load package/zephyr-kernel/modules/
-          cp device-kernel-reference/modules/vendor_ramdisk.modules.load package/zephyr-kernel/modules/
-          cp device-kernel-reference/modules/vendor_ramdisk.modules.load.recovery package/zephyr-kernel/modules/
-          cp -a device-kernel-reference/kernel-headers/usr package/zephyr-kernel/kernel-headers/
 
-          cp input-dist/droidspaces-kernel.config package/zephyr-kernel/ 2>/dev/null || true
-          cp input-dist/DROIDSPACES_CONFIG_CHECK.txt package/zephyr-kernel/ 2>/dev/null || true
+          # Preserve the complete prebuilt module set used by the shared
+          # device tree. Do not replace it with the partial newly-built set.
+          cp -a device-kernel-reference/modules/. package/zephyr-kernel/modules/
+          cp -a device-kernel-reference/kernel-headers/usr package/zephyr-kernel/kernel-headers/
+          cp input-dist/*.ko package/zephyr-kernel/newly-built-modules/
+          cp input-dist/vmlinux.symvers package/zephyr-kernel/ABI/
+          cp input-dist/System.map package/zephyr-kernel/ABI/ 2>/dev/null || true
+          cp input-dist/droidspaces-kernel.config package/zephyr-kernel/
+          cp input-dist/DROIDSPACES_CONFIG_CHECK.txt package/zephyr-kernel/
           cp "$REPORT" package/zephyr-kernel/PACKAGE_VALIDATION.txt
 
           cat > package/zephyr-kernel/BOOT_IMAGE_PARAMETERS.txt <<'EOF'
@@ -149,40 +231,56 @@ jobs:
           BOARD_INCLUDE_DTB_IN_BOOTIMG=true
           BOARD_PREBUILT_DTBIMAGE_DIR=dtb
 
-          This is an integration package for the shared Zephyr device tree.
+          This package updates the kernel image and DTB while preserving the
+          shared device tree's existing module set and load manifests.
           It is not a boot.img, vendor_boot.img, recovery image, or flashable ZIP.
-          The ROM build system must assemble boot/vendor_boot with the matching
-          vendor ramdisk and bootconfig for the target installed firmware.
+          Boot/vendor_boot must still be assembled using the matching ramdisk
+          and bootconfig for the target installed firmware.
           EOF
 
           cat > package/zephyr-kernel/README.txt <<EOF
           MT6895 / Zephyr shared kernel integration package
 
-          Contents:
-            Image.gz                         built kernel image
-            dtb/mt6895.dtb                   built MT6895 device tree blob
-            modules/*.ko                     modules from this kernel build
-            modules/*.modules.load           shared Zephyr module load manifests
-            kernel-headers/usr/              UAPI headers from the matching 5.10.260 device-kernel reference tree
-            droidspaces-kernel.config        final resolved kernel configuration
-            DROIDSPACES_CONFIG_CHECK.txt     Droidspaces option check report
-            PACKAGE_VALIDATION.txt            module-manifest compatibility report
-            BOOT_IMAGE_PARAMETERS.txt         shared device-tree boot parameters
+          Updated from the successful Droidspaces kernel build:
+            Image.gz
+            dtb/mt6895.dtb
+            droidspaces-kernel.config
+            DROIDSPACES_CONFIG_CHECK.txt
+            ABI/vmlinux.symvers
+
+          Preserved from the shared Zephyr device-kernel reference tree:
+            modules/*.ko
+            modules/*.modules.load
+            kernel-headers/usr/
+
+          newly-built-modules/ contains the external modules produced by the
+          current build.config.oplus6895 build. It is kept separate because
+          that build config does not rebuild every module referenced by the
+          shared device-tree module manifests. Do not replace modules/ with
+          newly-built-modules/.
+
+          ABI validation:
+            All referenced prebuilt modules exist.
+            Every referenced prebuilt module has matching vermagic.
+            Kernel-export symbol CRC mismatches: $crc_mismatches
+            Kernel-export symbol CRC matches: $crc_checked
+            External module symbol references not checked against vmlinux.symvers: $crc_external
 
           Sources:
             kernel: V1NAY007/android_kernel_oplus_mt6895 @ upstream-test
             external modules: V1NAY007/android_kernel_modules_oplus_mt6895 @ upstream-test
             device tree: V1NAY007/android_device_oplus_zephyr
-            device-kernel reference: V1NAY007/android_device_oplus_zephyr-kernel @ upstream-test-5.10.260
+            preserved prebuilt modules: V1NAY007/android_device_oplus_zephyr-kernel @ upstream-test-5.10.260
 
           Install path in the shared device tree:
             device/oplus/zephyr-kernel/
 
-          Do not flash these files directly. Build boot.img and vendor_boot.img
-          through the matching Android device build configuration, or validate
-          the original images and ramdisk before any repacking.
+          This is an integration package, not a flashable image or ZIP.
+          Do not flash these files directly.
           EOF
 
+          cat "$REPORT" >> "$GITHUB_STEP_SUMMARY"
+          echo "compatible=true" >> "$GITHUB_OUTPUT"
           (cd package && zip -qr zephyr-kernel-package.zip zephyr-kernel)
 
       - name: Upload validation report
