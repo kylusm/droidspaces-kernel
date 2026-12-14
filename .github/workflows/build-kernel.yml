@@ -27,13 +27,6 @@ jobs:
       - name: Checkout build configuration
         uses: actions/checkout@v4
 
-      - name: Free runner disk space
-        run: |
-          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost
-          sudo rm -rf /usr/local/lib/android/sdk
-          sudo apt-get clean
-          df -h
-
       - name: Install build dependencies
         run: |
           sudo apt-get update
@@ -73,13 +66,13 @@ jobs:
           BUILD_CONFIG: kernel-5.10/build.config.oplus6895
           ROOT_DIR: ${{ github.workspace }}
         run: |
-          # The Android build wrapper replaces PATH with its own tool directories.
-          # Preserve Ubuntu's system paths so nproc/readlink/rm and core utilities work.
-          # Android's wrapper assigns PATH with "export PATH=...", not "PATH=".
-          # Prefix system binary directories in every PATH assignment in the wrapper.
-          sed -i 's|PATH=|PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:|' build/build.sh
-          grep -n 'PATH=' build/build.sh || true
-          echo "System command lookup: $(command -v nproc) $(command -v readlink) $(command -v rm)"
+          # Android's build wrapper intentionally narrows PATH. Add links for
+          # required Ubuntu utilities to its first PATH directory instead of
+          # rewriting PATH assignments (which can corrupt *_PATH variables).
+          mkdir -p build/build-tools/path/linux-x86
+          for tool in nproc readlink rm; do
+            ln -sf "/usr/bin/$tool" "build/build-tools/path/linux-x86/$tool"
+          done
           build/build.sh
 
       - name: Verify build outputs
