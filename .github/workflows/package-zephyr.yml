@@ -13,6 +13,11 @@ on:
         required: true
         type: string
         default: "droidspaces-mt6895-kernel-10"
+  push:
+    branches:
+      - main
+    paths:
+      - ".github/workflows/package-zephyr.yml"
   workflow_run:
     workflows:
       - Build MT6895 kernel
@@ -27,14 +32,15 @@ jobs:
   package:
     if: >-
       ${{ github.event_name == 'workflow_dispatch' ||
+          github.event_name == 'push' ||
           (github.event.workflow_run.conclusion == 'success' &&
            github.event.workflow_run.head_branch == 'main') }}
     runs-on: ubuntu-22.04
     timeout-minutes: 30
 
     env:
-      SOURCE_RUN_ID: ${{ inputs.source_run_id || github.event.workflow_run.id }}
-      SOURCE_ARTIFACT_NAME: ${{ inputs.artifact_name || format('droidspaces-mt6895-kernel-{0}', github.event.workflow_run.run_number) }}
+      SOURCE_RUN_ID: ${{ inputs.source_run_id || github.event.workflow_run.id || '49250962911' }}
+      SOURCE_ARTIFACT_NAME: ${{ inputs.artifact_name || (github.event.workflow_run.run_number && format('droidspaces-mt6895-kernel-{0}', github.event.workflow_run.run_number)) || 'droidspaces-mt6895-kernel-10' }}
 
     steps:
       - name: Download compiled kernel distribution
