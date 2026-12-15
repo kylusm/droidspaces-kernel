@@ -171,7 +171,7 @@ index c0d2ad9..4112c41 100644
  #include <linux/eventpoll.h>
  #include <linux/file.h>
  
-@@ -213,8 +214,8 @@ SYSCALL_DEFINE5(kcmp, pid_t, pid1, pid2, int, type,
+@@ -213,8 +214,8 @@ SYSCALL_DEFINE5(kcmp, pid_t, pid1, pid_t, pid2, int, type,
  		break;
  	case KCMP_SYSVSEM:
  #ifdef CONFIG_SYSVIPC
