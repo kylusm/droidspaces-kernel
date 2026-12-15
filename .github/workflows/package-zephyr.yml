@@ -90,6 +90,17 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends kmod
 
+          # kmod 29 on Ubuntu 22.04 can return an empty vermagic field for
+          # valid modules such as sg.ko. Fall back to the ELF .modinfo string.
+          get_module_vermagic() {
+            local value
+            value="$(modinfo -F vermagic "$1" 2>/dev/null | head -n 1 || true)"
+            if [ -z "$value" ]; then
+              value="$(strings "$1" | sed -n 's/^vermagic=//p' | head -n 1)"
+            fi
+            printf '%s' "$value"
+          }
+
           shopt -s nullglob
           built_modules=(input-dist/*.ko)
           reference_modules=(device-kernel-reference/modules/*.ko)
@@ -103,8 +114,8 @@ jobs:
           probe_reference="device-kernel-reference/modules/conninfra.ko"
           test -s "$probe_new"
           test -s "$probe_reference"
-          new_vermagic="$(modinfo -F vermagic "$probe_new")"
-          reference_vermagic="$(modinfo -F vermagic "$probe_reference")"
+          new_vermagic="$(get_module_vermagic "$probe_new")"
+          reference_vermagic="$(get_module_vermagic "$probe_reference")"
           new_vermagic_flags="${new_vermagic#* }"
           reference_vermagic_flags="${reference_vermagic#* }"
 
@@ -161,7 +172,7 @@ jobs:
           release_tag_differences=0
           for module in "${!required_modules[@]}"; do
             module_path="device-kernel-reference/modules/$module"
-            module_vermagic="$(modinfo -F vermagic "$module_path")"
+            module_vermagic="$(get_module_vermagic "$module_path")"
             module_vermagic_flags="${module_vermagic#* }"
             if [ "$module_vermagic_flags" != "$new_vermagic_flags" ]; then
               echo "VERMAGIC_FLAGS_MISMATCH $module: $module_vermagic" | tee -a "$REPORT"
