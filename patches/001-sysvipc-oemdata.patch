@@ -1,0 +1,184 @@
+diff --git a/include/linux/sched.h b/include/linux/sched.h
+index 8195991..14010f2 100644
+--- a/include/linux/sched.h
++++ b/include/linux/sched.h
+@@ -967,10 +967,6 @@ struct task_struct {
+
+ 	struct nameidata		*nameidata;
+
+-#ifdef CONFIG_SYSVIPC
+-	struct sysv_sem			sysvsem;
+-	struct sysv_shm			sysvshm;
+-#endif
+ #ifdef CONFIG_DETECT_HUNG_TASK
+ 	unsigned long			last_switch_count;
+ 	unsigned long			last_switch_time;
+@@ -1408,6 +1404,27 @@ struct task_struct {
+ 	 */
+ };
+
++/*
++ * Keep task_struct's Android KABI reserve slots available to vendor modules.
++ * Oplus rootguard stores syscall and credential snapshots in reserved4-8.
++ * SysV IPC task state therefore lives in the unused OEM-data slots 1-3;
++ * slot 0 remains owned by Oplus sched-assist.
++ */
++#ifdef CONFIG_SYSVIPC
++#ifndef CONFIG_ANDROID_VENDOR_OEM_DATA
++#error "CONFIG_SYSVIPC requires CONFIG_ANDROID_VENDOR_OEM_DATA"
++#endif
++static inline struct sysv_sem *task_sysvsem(struct task_struct *task)
++{
++	return (struct sysv_sem *)&task->android_oem_data1[1];
++}
++
++static inline struct sysv_shm *task_sysvshm(struct task_struct *task)
++{
++	return (struct sysv_shm *)&task->android_oem_data1[2];
++}
++#endif
++
+ static inline struct pid *task_pid(struct task_struct *task)
+ {
+ 	return task->thread_pid;
+diff --git a/include/linux/sched/task.h b/include/linux/sched/task.h
+index 562775e..d89debd 100644
+--- a/include/linux/sched/task.h
++++ b/include/linux/sched/task.h
+@@ -189,7 +189,7 @@ static inline struct vm_struct *task_stack_vm_area(const struct task_struct *t)
+  * Protects ->fs, ->files, ->mm, ->group_info, ->comm, keyring
+  * subscriptions and synchronises with wait4().  Also used in procfs.  Also
+  * pins the final release of task.io_context.  Also protects ->cpuset and
+- * ->cgroup.subsys[]. And ->vfork_done. And ->sysvshm.shm_clist.
++ * ->cgroup.subsys[]. And ->vfork_done. Also protects the SysV SHM creator list.
+  *
+  * Nests both inside and outside of read_lock(&tasklist_lock).
+  * It must not be nested with write_lock_irq(&tasklist_lock),
+diff --git a/include/linux/shm.h b/include/linux/shm.h
+index d8e69ae..2f8b86b 100644
+--- a/include/linux/shm.h
++++ b/include/linux/shm.h
+@@ -18,7 +18,7 @@ long do_shmat(int shmid, char __user *shmaddr, int shmflg, unsigned long *addr,
+ 	      unsigned long shmlba);
+ bool is_file_shm_hugepages(struct file *file);
+ void exit_shm(struct task_struct *task);
+-#define shm_init_task(task) INIT_LIST_HEAD(&(task)->sysvshm.shm_clist)
++#define shm_init_task(task) INIT_LIST_HEAD(&task_sysvshm(task)->shm_clist)
+ #else
+ struct sysv_shm {
+ 	/* empty */
+diff --git a/ipc/sem.c b/ipc/sem.c
+index 916f7a9..5317d37 100644
+--- a/ipc/sem.c
++++ b/ipc/sem.c
+@@ -85,6 +85,7 @@
+ #include <linux/nsproxy.h>
+ #include <linux/ipc_namespace.h>
+ #include <linux/sched/wake_q.h>
++#include <linux/sched.h>
+ #include <linux/nospec.h>
+ #include <linux/rhashtable.h>
+
+@@ -1850,7 +1851,7 @@ static inline int get_undo_list(struct sem_undo_list **undo_listp)
+ {
+ 	struct sem_undo_list *undo_list;
+
+-	undo_list = current->sysvsem.undo_list;
++	undo_list = task_sysvsem(current)->undo_list;
+ 	if (!undo_list) {
+ 		undo_list = kzalloc(sizeof(*undo_list), GFP_KERNEL_ACCOUNT);
+ 		if (undo_list == NULL)
+@@ -1859,7 +1860,7 @@ static inline int get_undo_list(struct sem_undo_list **undo_listp)
+ 		refcount_set(&undo_list->refcnt, 1);
+ 		INIT_LIST_HEAD(&undo_list->list_proc);
+
+-		current->sysvsem.undo_list = undo_list;
++		task_sysvsem(current)->undo_list = undo_list;
+ 	}
+ 	*undo_listp = undo_list;
+ 	return 0;
+@@ -2294,9 +2295,9 @@ int copy_semundo(unsigned long clone_flags, struct task_struct *tsk)
+ 		if (error)
+ 			return error;
+ 		refcount_inc(&undo_list->refcnt);
+-		tsk->sysvsem.undo_list = undo_list;
++		task_sysvsem(tsk)->undo_list = undo_list;
+ 	} else
+-		tsk->sysvsem.undo_list = NULL;
++		task_sysvsem(tsk)->undo_list = NULL;
+
+ 	return 0;
+ }
+@@ -2317,10 +2318,10 @@ void exit_sem(struct task_struct *tsk)
+ {
+ 	struct sem_undo_list *ulp;
+
+-	ulp = tsk->sysvsem.undo_list;
++	ulp = task_sysvsem(tsk)->undo_list;
+ 	if (!ulp)
+ 		return;
+-	tsk->sysvsem.undo_list = NULL;
++	task_sysvsem(tsk)->undo_list = NULL;
+
+ 	if (!refcount_dec_and_test(&ulp->refcnt))
+ 		return;
+diff --git a/ipc/shm.c b/ipc/shm.c
+index aef1c05..25d2326 100644
+--- a/ipc/shm.c
++++ b/ipc/shm.c
+@@ -29,6 +29,7 @@
+ #include <linux/mm.h>
+ #include <linux/hugetlb.h>
+ #include <linux/shm.h>
++#include <linux/sched.h>
+ #include <linux/init.h>
+ #include <linux/file.h>
+ #include <linux/mman.h>
+
+@@ -436,12 +437,12 @@ void exit_shm(struct task_struct *task)
+
+ 		task_lock(task);
+
+-		if (list_empty(&task->sysvshm.shm_clist)) {
++		if (list_empty(&task_sysvshm(task)->shm_clist)) {
+ 			task_unlock(task);
+ 			break;
+ 		}
+
+-		shp = list_first_entry(&task->sysvshm.shm_clist, struct shmid_kernel,
++		shp = list_first_entry(&task_sysvshm(task)->shm_clist, struct shmid_kernel,
+ 				shm_clist);
+
+ 		/*
+@@ -780,7 +781,7 @@ static int newseg(struct ipc_namespace *ns, struct ipc_params *params)
+ 	shp->ns = ns;
+
+ 	task_lock(current);
+-	list_add(&shp->shm_clist, &current->sysvshm.shm_clist);
++	list_add(&shp->shm_clist, &task_sysvshm(current)->shm_clist);
+ 	task_unlock(current);
+
+ 	/*
+diff --git a/kernel/kcmp.c b/kernel/kcmp.c
+index c0d2ad9..4112c41 100644
+--- a/kernel/kcmp.c
++++ b/kernel/kcmp.c
+@@ -14,6 +14,7 @@
+ #include <linux/kcmp.h>
+ #include <linux/capability.h>
+ #include <linux/list.h>
++#include <linux/sched.h>
+ #include <linux/eventpoll.h>
+ #include <linux/file.h>
+
+@@ -213,8 +214,8 @@ SYSCALL_DEFINE5(kcmp, pid_t, pid1, pid_t, pid2, int, type,
+ 		break;
+ 	case KCMP_SYSVSEM:
+ #ifdef CONFIG_SYSVIPC
+-		ret = kcmp_ptr(task1->sysvsem.undo_list,
+-			       task2->sysvsem.undo_list,
++		ret = kcmp_ptr(task_sysvsem(task1)->undo_list,
++			       task_sysvsem(task2)->undo_list,
+ 			       KCMP_SYSVSEM);
+ #else
+ 		ret = -EOPNOTSUPP;
