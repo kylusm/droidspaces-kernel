@@ -20,6 +20,7 @@ curl -fL --retry 3 "${DROIDSPACES_BASE}/002.5.10_or_lower_use_android_abi_paddin
   -o "${PATCH_DIR}/002-posix-mqueue-kabi.patch"
 
 cd "${KERNEL_DIR}"
+echo "Applying SysV IPC OEM-data and POSIX mqueue ABI patches"
 for patch_file in \
   "${PATCH_DIR}/001-sysvipc-oemdata.patch" \
   "${PATCH_DIR}/002-posix-mqueue-kabi.patch"; do
