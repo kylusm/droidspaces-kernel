@@ -9,27 +9,31 @@ DROIDSPACES_BASE="https://raw.githubusercontent.com/ravindu644/Droidspaces-OSS/m
 
 [[ -d "${KERNEL_DIR}/.git" ]] || { echo "Kernel source missing: ${KERNEL_DIR}" >&2; exit 1; }
 [[ -f "${DEFCONFIG}" ]] || { echo "GKI defconfig missing: ${DEFCONFIG}" >&2; exit 1; }
+[[ -f "${PATCH_DIR}/001-sysvipc-oemdata.patch" ]] || {
+  echo "SysV IPC OEM-data compatibility patch is missing" >&2
+  exit 1
+}
 
 mkdir -p "${PATCH_DIR}"
 
-curl -fL --retry 3 "${DROIDSPACES_BASE}/001.GKI-below-6.12-fix_sysvipc_kabi_6_7_8.patch" \
-  -o "${PATCH_DIR}/001-sysvipc-kabi.patch"
 curl -fL --retry 3 "${DROIDSPACES_BASE}/002.5.10_or_lower_use_android_abi_padding_for_posix_mqueue.patch" \
   -o "${PATCH_DIR}/002-posix-mqueue-kabi.patch"
 
 cd "${KERNEL_DIR}"
 for patch_file in \
-  "${PATCH_DIR}/001-sysvipc-kabi.patch" \
+  "${PATCH_DIR}/001-sysvipc-oemdata.patch" \
   "${PATCH_DIR}/002-posix-mqueue-kabi.patch"; do
   echo "Checking $(basename "${patch_file}")"
   git apply --check "${patch_file}"
   git apply "${patch_file}"
 done
 
-# Droidspaces' GKI guide requires editing gki_defconfig itself, not merging
-# the non-GKI option list as a generic fragment.
+# SysV IPC task state is stored in OEM-data slots 1-3; slot 0 and the
+# Android KABI reserve slots remain available to the ROM's Oplus modules.
+# This target depends on the OEM-data array being present in task_struct.
 ./scripts/config --file "${DEFCONFIG}" \
   --enable SYSVIPC \
+  --enable ANDROID_VENDOR_OEM_DATA \
   --enable POSIX_MQUEUE \
   --enable IPC_NS \
   --enable PID_NS \
@@ -41,4 +45,4 @@ done
   --enable MACVLAN
 
 echo "Droidspaces GKI settings staged in ${DEFCONFIG}"
-grep -E '^(CONFIG_(SYSVIPC|POSIX_MQUEUE|IPC_NS|PID_NS|DEVTMPFS|NETFILTER_XT_MATCH_ADDRTYPE|USER_NS|IP6_NF_NAT|IP6_NF_TARGET_MASQUERADE|MACVLAN)=|# CONFIG_(CFS_BANDWIDTH|CGROUP_PIDS) is not set)' "${DEFCONFIG}" || true
+grep -E '^(CONFIG_(SYSVIPC|ANDROID_VENDOR_OEM_DATA|POSIX_MQUEUE|IPC_NS|PID_NS|DEVTMPFS|NETFILTER_XT_MATCH_ADDRTYPE|USER_NS|IP6_NF_NAT|IP6_NF_TARGET_MASQUERADE|MACVLAN)=|# CONFIG_(CFS_BANDWIDTH|CGROUP_PIDS) is not set)' "${DEFCONFIG}" || true
