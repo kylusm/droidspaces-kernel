@@ -3,9 +3,9 @@ index 8195991..14010f2 100644
 --- a/include/linux/sched.h
 +++ b/include/linux/sched.h
 @@ -967,10 +967,6 @@ struct task_struct {
-
+ 
  	struct nameidata		*nameidata;
-
+ 
 -#ifdef CONFIG_SYSVIPC
 -	struct sysv_sem			sysvsem;
 -	struct sysv_shm			sysvshm;
@@ -16,7 +16,7 @@ index 8195991..14010f2 100644
 @@ -1408,6 +1404,27 @@ struct task_struct {
  	 */
  };
-
+ 
 +/*
 + * Keep task_struct's Android KABI reserve slots available to vendor modules.
 + * Oplus rootguard stores syscall and credential snapshots in reserved4-8.
@@ -78,11 +78,11 @@ index 916f7a9..5317d37 100644
 +#include <linux/sched.h>
  #include <linux/nospec.h>
  #include <linux/rhashtable.h>
-
+ 
 @@ -1850,7 +1851,7 @@ static inline int get_undo_list(struct sem_undo_list **undo_listp)
  {
  	struct sem_undo_list *undo_list;
-
+ 
 -	undo_list = current->sysvsem.undo_list;
 +	undo_list = task_sysvsem(current)->undo_list;
  	if (!undo_list) {
@@ -91,7 +91,7 @@ index 916f7a9..5317d37 100644
 @@ -1859,7 +1860,7 @@ static inline int get_undo_list(struct sem_undo_list **undo_listp)
  		refcount_set(&undo_list->refcnt, 1);
  		INIT_LIST_HEAD(&undo_list->list_proc);
-
+ 
 -		current->sysvsem.undo_list = undo_list;
 +		task_sysvsem(current)->undo_list = undo_list;
  	}
@@ -106,20 +106,20 @@ index 916f7a9..5317d37 100644
  	} else
 -		tsk->sysvsem.undo_list = NULL;
 +		task_sysvsem(tsk)->undo_list = NULL;
-
+ 
  	return 0;
  }
 @@ -2317,10 +2318,10 @@ void exit_sem(struct task_struct *tsk)
  {
  	struct sem_undo_list *ulp;
-
+ 
 -	ulp = tsk->sysvsem.undo_list;
 +	ulp = task_sysvsem(tsk)->undo_list;
  	if (!ulp)
  		return;
 -	tsk->sysvsem.undo_list = NULL;
 +	task_sysvsem(tsk)->undo_list = NULL;
-
+ 
  	if (!refcount_dec_and_test(&ulp->refcnt))
  		return;
 diff --git a/ipc/shm.c b/ipc/shm.c
@@ -134,30 +134,29 @@ index aef1c05..25d2326 100644
  #include <linux/init.h>
  #include <linux/file.h>
  #include <linux/mman.h>
-
 @@ -436,12 +437,12 @@ void exit_shm(struct task_struct *task)
-
+ 
  		task_lock(task);
-
+ 
 -		if (list_empty(&task->sysvshm.shm_clist)) {
 +		if (list_empty(&task_sysvshm(task)->shm_clist)) {
  			task_unlock(task);
  			break;
  		}
-
+ 
 -		shp = list_first_entry(&task->sysvshm.shm_clist, struct shmid_kernel,
 +		shp = list_first_entry(&task_sysvshm(task)->shm_clist, struct shmid_kernel,
  				shm_clist);
-
+ 
  		/*
 @@ -780,7 +781,7 @@ static int newseg(struct ipc_namespace *ns, struct ipc_params *params)
  	shp->ns = ns;
-
+ 
  	task_lock(current);
 -	list_add(&shp->shm_clist, &current->sysvshm.shm_clist);
 +	list_add(&shp->shm_clist, &task_sysvshm(current)->shm_clist);
  	task_unlock(current);
-
+ 
  	/*
 diff --git a/kernel/kcmp.c b/kernel/kcmp.c
 index c0d2ad9..4112c41 100644
@@ -170,7 +169,7 @@ index c0d2ad9..4112c41 100644
 +#include <linux/sched.h>
  #include <linux/eventpoll.h>
  #include <linux/file.h>
-
+ 
 @@ -213,8 +214,8 @@ SYSCALL_DEFINE5(kcmp, pid_t, pid1, pid_t, pid2, int, type,
  		break;
  	case KCMP_SYSVSEM:
