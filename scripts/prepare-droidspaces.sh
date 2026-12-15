@@ -30,6 +30,8 @@ for patch_file in \
   git apply "${patch_file}"
 done
 
+git diff --check
+
 # SysV IPC task state is stored in OEM-data slots 1-3. Keep the original
 # sysvsem/sysvshm members in place as ABI padding so prebuilt ROM modules
 # retain their task_struct offsets. OEM slot 0 and KABI reserved4-8 remain
