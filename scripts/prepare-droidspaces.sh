@@ -5,7 +5,8 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 KERNEL_DIR="${ROOT_DIR}/kernel-5.10"
 PATCH_DIR="${ROOT_DIR}/patches"
 DEFCONFIG="${KERNEL_DIR}/arch/arm64/configs/gki_defconfig"
-DROIDSPACES_BASE="https://raw.githubusercontent.com/ravindu644/Droidspaces-OSS/main/Documentation/resources/kernel-patches/GKI/below-kernel-6.12"
+DROIDSPACES_PATCH_REV="7a4822dc5996bec1d01eb2627960c41b1ed482a1"
+DROIDSPACES_BASE="https://raw.githubusercontent.com/ravindu644/Droidspaces-OSS/${DROIDSPACES_PATCH_REV}/Documentation/resources/kernel-patches/GKI/below-kernel-6.12"
 
 [[ -d "${KERNEL_DIR}/.git" ]] || { echo "Kernel source missing: ${KERNEL_DIR}" >&2; exit 1; }
 [[ -f "${DEFCONFIG}" ]] || { echo "GKI defconfig missing: ${DEFCONFIG}" >&2; exit 1; }
@@ -31,19 +32,43 @@ done
 
 git diff --check
 
+# The POSIX mqueue patch is pinned to an immutable Droidspaces source commit.
+# Verify the exact Git blob so an upstream change cannot silently alter ABI code.
+MQ_PATCH="${PATCH_DIR}/002-posix-mqueue-kabi.patch"
+MQ_PATCH_BLOB="$(git hash-object "${MQ_PATCH}")"
+if [ "${MQ_PATCH_BLOB}" != "880bf138f42ed3931ddab5c8aa6eaf9d7e2e2cc1" ]; then
+  echo "ABI check failed: pinned POSIX mqueue patch content changed" >&2
+  exit 1
+fi
+
 # Keep the ROM's original task_struct layout: CONFIG_SYSVIPC must not insert
 # sysvsem/sysvshm members. Store their live state in OEM-data slots 1-3.
 TASK_STRUCT="${KERNEL_DIR}/include/linux/sched.h"
+USER_STRUCT="${KERNEL_DIR}/include/linux/sched/user.h"
 if grep -Eq 'struct sysv_sem[[:space:]]+sysvsem;|struct sysv_shm[[:space:]]+sysvshm;' "${TASK_STRUCT}"; then
   echo "ABI check failed: SysV IPC members must not be embedded in task_struct" >&2
   exit 1
 fi
+grep -Fq 'ANDROID_OEM_DATA_ARRAY(1, 32);' "${TASK_STRUCT}" || {
+  echo "ABI check failed: expected 32-slot Android OEM task data padding is unavailable" >&2
+  exit 1
+}
+for slot in 4 5 6 7 8; do
+  grep -Fq "ANDROID_KABI_RESERVE(${slot});" "${TASK_STRUCT}" || {
+    echo "ABI check failed: task_struct Android KABI reserve ${slot} is missing" >&2
+    exit 1
+  }
+done
 grep -Fq 'return (struct sysv_sem *)&task->android_oem_data1[1];' "${TASK_STRUCT}" || {
   echo "ABI check failed: sysvsem is not mapped to OEM-data slot 1" >&2
   exit 1
 }
 grep -Fq 'return (struct sysv_shm *)&task->android_oem_data1[2];' "${TASK_STRUCT}" || {
   echo "ABI check failed: sysvshm is not mapped to OEM-data slots 2-3" >&2
+  exit 1
+}
+grep -Fq 'ANDROID_KABI_USE(1, unsigned long mq_bytes);' "${USER_STRUCT}" || {
+  echo "ABI check failed: POSIX mqueue accounting is not mapped to user_struct KABI slot 1" >&2
   exit 1
 }
 
