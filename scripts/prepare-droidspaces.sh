@@ -29,9 +29,28 @@ for patch_file in \
   git apply "${patch_file}"
 done
 
-# SysV IPC task state is stored in OEM-data slots 1-3; slot 0 and the
-# Android KABI reserve slots remain available to the ROM's Oplus modules.
-# This target depends on the OEM-data array being present in task_struct.
+# SysV IPC task state is stored in OEM-data slots 1-3. Keep the original
+# sysvsem/sysvshm members in place as ABI padding so prebuilt ROM modules
+# retain their task_struct offsets. OEM slot 0 and KABI reserved4-8 remain
+# owned by the Oplus sched-assist and rootguard modules respectively.
+TASK_STRUCT="${KERNEL_DIR}/include/linux/sched.h"
+grep -Eq '^[[:space:]]*struct sysv_sem[[:space:]]+sysvsem;' "${TASK_STRUCT}" || {
+  echo "ABI check failed: original task_struct sysvsem slot was removed" >&2
+  exit 1
+}
+grep -Eq '^[[:space:]]*struct sysv_shm[[:space:]]+sysvshm;' "${TASK_STRUCT}" || {
+  echo "ABI check failed: original task_struct sysvshm slot was removed" >&2
+  exit 1
+}
+grep -Fq 'return (struct sysv_sem *)&task->android_oem_data1[1];' "${TASK_STRUCT}" || {
+  echo "ABI check failed: SysV semaphore state is not mapped to OEM data slot 1" >&2
+  exit 1
+}
+grep -Fq 'return (struct sysv_shm *)&task->android_oem_data1[2];' "${TASK_STRUCT}" || {
+  echo "ABI check failed: SysV shared-memory state is not mapped to OEM data slots 2-3" >&2
+  exit 1
+}
+
 ./scripts/config --file "${DEFCONFIG}" \
   --enable SYSVIPC \
   --enable ANDROID_VENDOR_OEM_DATA \
