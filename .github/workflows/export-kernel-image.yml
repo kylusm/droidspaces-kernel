@@ -1,0 +1,87 @@
+name: Export compact MT6895 boot inputs
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_run_id:
+        description: Successful kernel build run ID
+        required: true
+        type: string
+        default: "49465605761"
+      artifact_name:
+        description: Kernel distribution artifact name
+        required: true
+        type: string
+        default: "droidspaces-mt6895-kernel-19"
+  push:
+    branches:
+      - main
+    paths:
+      - ".github/workflows/export-kernel-image.yml"
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  export:
+    name: Extract compact boot inputs
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    env:
+      SOURCE_RUN_ID: ${{ inputs.source_run_id || '49465605761' }}
+      SOURCE_ARTIFACT_NAME: ${{ inputs.artifact_name || 'droidspaces-mt6895-kernel-19' }}
+
+    steps:
+      - name: Download existing kernel build artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ env.SOURCE_ARTIFACT_NAME }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          repository: ${{ github.repository }}
+          run-id: ${{ env.SOURCE_RUN_ID }}
+          path: input-dist
+
+      - name: Validate and stage compact boot inputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          for file in Image.gz mt6895.dtb droidspaces-kernel.config DROIDSPACES_CONFIG_CHECK.txt vmlinux.symvers; do
+            test -s "input-dist/$file" || {
+              echo "::error::Missing required build output: $file"
+              exit 1
+            }
+          done
+
+          mkdir -p boot-inputs
+          cp input-dist/Image.gz boot-inputs/
+          cp input-dist/mt6895.dtb boot-inputs/
+          cp input-dist/droidspaces-kernel.config boot-inputs/
+          cp input-dist/DROIDSPACES_CONFIG_CHECK.txt boot-inputs/
+          cp input-dist/vmlinux.symvers boot-inputs/
+
+          if [ -s input-dist/System.map ]; then
+            cp input-dist/System.map boot-inputs/
+          fi
+
+          {
+            echo "Compact MT6895 boot inputs"
+            echo "Source build run: $SOURCE_RUN_ID"
+            echo "Source artifact: $SOURCE_ARTIFACT_NAME"
+            echo "Kernel release: $(sed -n 's/^CONFIG_LOCALVERSION="\(.*\)"/\1/p' boot-inputs/droidspaces-kernel.config)"
+            echo
+            echo "Contains the exact Image.gz and mt6895.dtb from the selected successful GitHub Actions build."
+            echo "This is not a boot.img or flashable ZIP. Use it only with the matching target ROM boot ramdisk and verified boot-image parameters."
+            echo
+            sha256sum boot-inputs/Image.gz boot-inputs/mt6895.dtb boot-inputs/droidspaces-kernel.config boot-inputs/vmlinux.symvers
+          } > boot-inputs/README.txt
+
+          find boot-inputs -maxdepth 1 -type f -printf '%f %s bytes\n' | sort
+
+      - name: Upload compact boot inputs
+        uses: actions/upload-artifact@v4
+        with:
+          name: droidspaces-mt6895-boot-inputs-19
+          path: boot-inputs/
+          if-no-files-found: error
+          retention-days: 14
