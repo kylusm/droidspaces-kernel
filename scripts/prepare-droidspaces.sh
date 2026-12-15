@@ -25,6 +25,7 @@ for patch_file in \
   "${PATCH_DIR}/001-sysvipc-oemdata.patch" \
   "${PATCH_DIR}/002-posix-mqueue-kabi.patch"; do
   echo "Checking $(basename "${patch_file}")"
+  git apply --stat "${patch_file}"
   git apply --check "${patch_file}"
   git apply "${patch_file}"
 done
