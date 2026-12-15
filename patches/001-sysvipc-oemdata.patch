@@ -2,7 +2,7 @@ diff --git a/include/linux/sched.h b/include/linux/sched.h
 index 8195991..14010f2 100644
 --- a/include/linux/sched.h
 +++ b/include/linux/sched.h
-@@ -967,6 +967,7 @@ struct task_struct {
+@@ -967,10 +967,11 @@ struct task_struct {
  
  	struct nameidata		*nameidata;
  
@@ -171,7 +171,7 @@ index c0d2ad9..4112c41 100644
  #include <linux/eventpoll.h>
  #include <linux/file.h>
  
-@@ -213,8 +214,8 @@ SYSCALL_DEFINE5(kcmp, pid_t, pid1, pid_t, pid2, int, type,
+@@ -213,9 +214,9 @@ SYSCALL_DEFINE5(kcmp, pid_t, pid1, pid_t, pid2, int, type,
  		break;
  	case KCMP_SYSVSEM:
  #ifdef CONFIG_SYSVIPC
