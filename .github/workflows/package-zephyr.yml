@@ -65,6 +65,15 @@ jobs:
           test -s device-kernel-reference/modules/conninfra.ko
           test -d device-kernel-reference/kernel-headers/usr
 
+      - name: Fetch actual Git LFS module objects
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends git-lfs
+          git -C device-kernel-reference lfs install --local
+          git -C device-kernel-reference lfs pull --include="modules/*.ko" --exclude=""
+          file device-kernel-reference/modules/sg.ko
+          file device-kernel-reference/modules/conninfra.ko
+
       - name: Validate ABI compatibility and assemble shared Zephyr package
         id: validate
         run: |
