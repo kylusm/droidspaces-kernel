@@ -6,7 +6,7 @@ KERNEL_DIR="${ROOT_DIR}/kernel-5.10"
 PATCH_DIR="${ROOT_DIR}/patches"
 DEFCONFIG="${KERNEL_DIR}/arch/arm64/configs/gki_defconfig"
 DROIDSPACES_PATCH_REV="7a4822dc5996bec1d01eb2627960c41b1ed482a1"
-DROIDSPACES_BASE="https://raw.githubusercontent.com/ravindu644/Droidspaces-OSS/${DROIDSPACES_PATCH_REV}/Documentation/resources/kernel-patches/GKI/below-kernel-6.12"
+DROIDSPACES_PATCH_SOURCE="https://github.com/ravindu644/Droidspaces-OSS/blob/${DROIDSPACES_PATCH_REV}/Documentation/resources/kernel-patches/GKI/below-kernel-6.12/002.5.10_or_lower_use_android_abi_padding_for_posix_mqueue.patch"
 
 [[ -d "${KERNEL_DIR}/.git" ]] || { echo "Kernel source missing: ${KERNEL_DIR}" >&2; exit 1; }
 [[ -f "${DEFCONFIG}" ]] || { echo "GKI defconfig missing: ${DEFCONFIG}" >&2; exit 1; }
@@ -17,11 +17,13 @@ DROIDSPACES_BASE="https://raw.githubusercontent.com/ravindu644/Droidspaces-OSS/$
 
 mkdir -p "${PATCH_DIR}"
 
-curl -fL --retry 3 "${DROIDSPACES_BASE}/002.5.10_or_lower_use_android_abi_padding_for_posix_mqueue.patch" \
-  -o "${PATCH_DIR}/002-posix-mqueue-kabi.patch"
+[[ -s "${PATCH_DIR}/002-posix-mqueue-kabi.patch" ]] || {
+  echo "Pinned POSIX mqueue ABI patch is missing from the repository" >&2
+  exit 1
+}
 
 cd "${KERNEL_DIR}"
-echo "Applying SysV IPC OEM-data and POSIX mqueue ABI patches"
+echo "Applying SysV IPC OEM-data and POSIX mqueue ABI patches (POSIX patch source: ${DROIDSPACES_PATCH_SOURCE})"
 for patch_file in \
   "${PATCH_DIR}/001-sysvipc-oemdata.patch" \
   "${PATCH_DIR}/002-posix-mqueue-kabi.patch"; do

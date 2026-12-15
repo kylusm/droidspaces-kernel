@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "kernel": {
+    "repository": "https://github.com/V1NAY007/android_kernel_oplus_mt6895.git",
+    "branch": "upstream-test",
+    "commit": "21c4f5de065ca0a35bd73bf29f0e27e8f8a3be1c",
+    "version": "5.10.260"
+  },
+  "external_modules": {
+    "repository": "https://github.com/V1NAY007/android_kernel_modules_oplus_mt6895.git",
+    "branch": "upstream-test",
+    "commit": "90e5b2b12ec5767f9119d702979c7e5eeec6db53"
+  },
+  "droidspaces_patches": {
+    "001-sysvipc-oemdata.patch": "95eebd121c26ac962c37697edf3866dda11b0a2d",
+    "002-posix-mqueue-kabi.patch": "880bf138f42ed3931ddab5c8aa6eaf9d7e2e2cc1"
+  },
+  "notes": [
+    "Kernel and external-module sources are fetched from their public upstream repositories at these immutable commits.",
+    "The full upstream kernel repository is approximately 2.2 GB; this build repository stores reproducible source pins and project-owned patches rather than duplicating the upstream source history.",
+    "The POSIX mqueue patch is checked into this repository and verified by Git blob SHA before use."
+  ]
+}

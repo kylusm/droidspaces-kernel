@@ -4,11 +4,11 @@ GitHub Actions build workspace for the MT6895 Android 12 / Linux 5.10.260 kernel
 
 ## Sources
 
-- Kernel: [V1NAY007/android_kernel_oplus_mt6895](https://github.com/V1NAY007/android_kernel_oplus_mt6895), branch `upstream-test`.
-- External modules: [V1NAY007/android_kernel_modules_oplus_mt6895](https://github.com/V1NAY007/android_kernel_modules_oplus_mt6895), branch `upstream-test`.
+- Kernel: [V1NAY007/android_kernel_oplus_mt6895](https://github.com/V1NAY007/android_kernel_oplus_mt6895), pinned to the immutable commit recorded in [`sources.lock`](sources.lock).
+- External modules: [V1NAY007/android_kernel_modules_oplus_mt6895](https://github.com/V1NAY007/android_kernel_modules_oplus_mt6895), also pinned in [`sources.lock`](sources.lock).
 - Droidspaces configuration and ABI patches: [Droidspaces-OSS](https://github.com/ravindu644/Droidspaces-OSS).
 
-The upstream source repositories are cloned by CI and are not modified by this repository.
+The upstream source repositories are fetched by CI at the exact commits in `sources.lock`; builds no longer follow a moving branch head. The full upstream kernel source is about 2.2 GB, so this repository stores immutable source pins and the project-owned ABI patches instead of duplicating the upstream history. Both Droidspaces ABI patches are checked in under `patches/`.
 
 ## Build
 
