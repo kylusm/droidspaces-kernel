@@ -1,4 +1,4 @@
-name: Export existing Zephyr kernel test inputs
+name: Export Build 13 Zephyr kernel test inputs
 
 on:
   push:
@@ -12,12 +12,12 @@ on:
         description: Existing successful kernel build run ID
         required: true
         type: string
-        default: "49250962911"
+        default: "49441802718"
       artifact_name:
         description: Existing kernel build artifact name
         required: true
         type: string
-        default: "droidspaces-mt6895-kernel-10"
+        default: "droidspaces-mt6895-kernel-13"
 
 permissions:
   actions: read
@@ -28,8 +28,8 @@ jobs:
     runs-on: ubuntu-22.04
     timeout-minutes: 30
     env:
-      SOURCE_RUN_ID: ${{ inputs.source_run_id || '49250962911' }}
-      SOURCE_ARTIFACT_NAME: ${{ inputs.artifact_name || 'droidspaces-mt6895-kernel-10' }}
+      SOURCE_RUN_ID: ${{ inputs.source_run_id || '49441802718' }}
+      SOURCE_ARTIFACT_NAME: ${{ inputs.artifact_name || 'droidspaces-mt6895-kernel-13' }}
     steps:
       - name: Download existing successful kernel build
         uses: actions/download-artifact@v4
