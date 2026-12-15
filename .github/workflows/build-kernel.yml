@@ -131,11 +131,13 @@ jobs:
           required=(
             CONFIG_NAMESPACES
             CONFIG_PID_NS
+            CONFIG_UTS_NS
             CONFIG_IPC_NS
             CONFIG_SYSVIPC
             CONFIG_ANDROID_VENDOR_OEM_DATA
             CONFIG_POSIX_MQUEUE
             CONFIG_DEVTMPFS
+            CONFIG_NETFILTER_XT_MATCH_ADDRTYPE
           )
           optional=(
             CONFIG_USER_NS
@@ -170,9 +172,14 @@ jobs:
               fi
             done
             echo
-            echo "[Intentionally not required]"
+            echo "[ABI-sensitive options that must remain disabled]"
             for symbol in CONFIG_CFS_BANDWIDTH CONFIG_CGROUP_PIDS; do
-              echo "INFO $symbol=$(config_status "$symbol")"
+              status="$(config_status "$symbol")"
+              if [ "$status" = "disabled" ]; then
+                echo "PASS $symbol=disabled"
+              else
+                echo "FAIL $symbol=$status (must remain disabled to preserve vendor-module ABI)"
+              fi
             done
           } > "$REPORT"
 
