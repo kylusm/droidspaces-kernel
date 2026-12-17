@@ -28,7 +28,3 @@ Enabled, subject to Kconfig dependencies:
 - IPv6 NAT and MASQUERADE
 
 CPU bandwidth and cgroup PID limits remain disabled to preserve the stock vendor-module ABI.
-
-## Important
-
-The first CI deliverable is the kernel distribution (kernel image, MT6895 DTB and built modules). A flashable `boot.img` is not generated until the matching device boot image/header and packaging inputs are available and verified. Do not flash an artifact until it has been tested on the exact device.
