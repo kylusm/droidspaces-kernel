@@ -8,6 +8,7 @@ on:
     paths:
       - ".github/workflows/build-kernel.yml"
       - "scripts/**"
+      - "patches/**"
       - "README.md"
 
 permissions:
@@ -44,6 +45,24 @@ jobs:
             https://github.com/V1NAY007/android_kernel_modules_oplus_mt6895.git modules-src
           mkdir -p vendor
           cp -a modules-src/vendor/. vendor/
+
+      - name: Apply Mali R32P1 PID namespace fix
+        run: |
+          patch_file="patches/003-mali-r32p1-pidns.patch"
+          target="vendor/mediatek/kernel_modules/gpu/gpu_mali/mali_valhall/mali-r32p1/drivers/gpu/arm/midgard/context/mali_kbase_context.c"
+          test -s "$patch_file" || { echo "::error::Mali R32P1 PID namespace patch is missing"; exit 1; }
+          test -s "$target" || { echo "::error::Mali R32P1 context source is missing"; exit 1; }
+          grep -Fq 'pid_struct = find_get_pid(kctx->tgid);' "$target" || {
+            echo "::error::Mali R32P1 source no longer matches the reviewed patch context"
+            exit 1
+          }
+          git apply --check -- "$patch_file"
+          git apply -- "$patch_file"
+          grep -Fq 'pid_struct = get_task_pid(current->group_leader, PIDTYPE_PID);' "$target"
+          ! grep -Fq 'pid_struct = find_get_pid(kctx->tgid);' "$target"
+          git diff --check -- "$target"
+          echo "Applied PID-namespace-safe process lookup to Mali R32P1."
+          git diff -- "$target"
 
       - name: Fetch Android 12 kernel build tools
         run: |
