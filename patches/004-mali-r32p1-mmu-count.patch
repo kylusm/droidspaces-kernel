@@ -1,0 +1,30 @@
+diff --git a/vendor/mediatek/kernel_modules/gpu/gpu_mali/mali_valhall/mali-r32p1/drivers/gpu/arm/midgard/mmu/mali_kbase_mmu.c b/vendor/mediatek/kernel_modules/gpu/gpu_mali/mali_valhall/mali-r32p1/drivers/gpu/arm/midgard/mmu/mali_kbase_mmu.c
+index bf2afe3..3422a4f 100755
+--- a/vendor/mediatek/kernel_modules/gpu/gpu_mali/mali_valhall/mali-r32p1/drivers/gpu/arm/midgard/mmu/mali_kbase_mmu.c
++++ b/vendor/mediatek/kernel_modules/gpu/gpu_mali/mali_valhall/mali-r32p1/drivers/gpu/arm/midgard/mmu/mali_kbase_mmu.c
+@@ -2234,7 +2234,6 @@ static int kbase_mmu_update_pages_no_flush(struct kbase_device *kbdev, struct kb
+ 		unsigned int index = vpfn & 0x1FF;
+ 		size_t count = KBASE_MMU_PAGE_ENTRIES - index;
+ 		struct page *p;
+-		register unsigned int num_of_valid_entries;
+ 
+ 		if (count > nr)
+ 			count = nr;
+@@ -2272,16 +2271,12 @@ static int kbase_mmu_update_pages_no_flush(struct kbase_device *kbdev, struct kb
+ 			goto fail_unlock;
+ 		}
+ 
+-		num_of_valid_entries =
+-			kbdev->mmu_mode->get_num_valid_entries(pgd_page);
+-
++		/* These entries already exist; replacing them keeps the count unchanged. */
+ 		for (i = 0; i < count; i++)
+ 			pgd_page[index + i] = kbase_mmu_create_ate(kbdev,
+ 				phys[i], flags, MIDGARD_MMU_BOTTOMLEVEL,
+ 				group_id);
+ 
+-		kbdev->mmu_mode->set_num_valid_entries(
+-			pgd_page, num_of_valid_entries + count);
+ 
+ 		phys += count;
+ 		vpfn += count;
