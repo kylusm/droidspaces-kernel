@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - main
+      - "fix/**"
     paths:
       - ".github/workflows/build-kernel.yml"
       - "scripts/**"
@@ -62,6 +63,24 @@ jobs:
           ! grep -Fq 'pid_struct = find_get_pid(kctx->tgid);' "$target"
           git diff --check -- "$target"
           echo "Applied PID-namespace-safe process lookup to Mali R32P1."
+          git diff -- "$target"
+
+      - name: Apply Mali R32P1 MMU valid-entry accounting fix
+        run: |
+          patch_file="patches/004-mali-r32p1-mmu-count.patch"
+          target="vendor/mediatek/kernel_modules/gpu/gpu_mali/mali_valhall/mali-r32p1/drivers/gpu/arm/midgard/mmu/mali_kbase_mmu.c"
+          test -s "$patch_file" || { echo "::error::Mali R32P1 MMU accounting patch is missing"; exit 1; }
+          test -s "$target" || { echo "::error::Mali R32P1 MMU source is missing"; exit 1; }
+          grep -Fq 'num_of_valid_entries + count' "$target" || {
+            echo "::error::Mali R32P1 MMU source no longer matches the reviewed patch context"
+            exit 1
+          }
+          git apply --check -- "$patch_file"
+          git apply -- "$patch_file"
+          ! grep -Fq 'num_of_valid_entries + count' "$target"
+          grep -Fq 'These entries already exist; replacing them keeps the count unchanged.' "$target"
+          git diff --check -- "$target"
+          echo "Applied Mali R32P1 CSF MMU valid-entry accounting fix."
           git diff -- "$target"
 
       - name: Fetch Android 12 kernel build tools
