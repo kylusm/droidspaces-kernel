@@ -7,17 +7,10 @@ on:
         description: Successful kernel build run ID
         required: true
         type: string
-        default: "49441802718"
       artifact_name:
         description: Kernel distribution artifact name
         required: true
         type: string
-        default: "droidspaces-mt6895-kernel-13"
-  push:
-    branches:
-      - main
-    paths:
-      - ".github/workflows/package-zephyr.yml"
   workflow_run:
     workflows:
       - Build MT6895 kernel
@@ -32,15 +25,14 @@ jobs:
   package:
     if: >-
       ${{ github.event_name == 'workflow_dispatch' ||
-          github.event_name == 'push' ||
           (github.event.workflow_run.conclusion == 'success' &&
            github.event.workflow_run.head_branch == 'main') }}
     runs-on: ubuntu-22.04
     timeout-minutes: 30
 
     env:
-      SOURCE_RUN_ID: ${{ inputs.source_run_id || github.event.workflow_run.id || '49441802718' }}
-      SOURCE_ARTIFACT_NAME: ${{ inputs.artifact_name || (github.event.workflow_run.run_number && format('droidspaces-mt6895-kernel-{0}', github.event.workflow_run.run_number)) || 'droidspaces-mt6895-kernel-13' }}
+      SOURCE_RUN_ID: ${{ inputs.source_run_id || github.event.workflow_run.id }}
+      SOURCE_ARTIFACT_NAME: ${{ inputs.artifact_name || (github.event.workflow_run.run_number && format('droidspaces-mt6895-kernel-{0}', github.event.workflow_run.run_number)) }}
 
     steps:
       - name: Download compiled kernel distribution
@@ -90,6 +82,23 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends kmod
 
+          # The shared Zephyr load manifests already reference this R32P1
+          # module trio. Replace only these binaries with modules built from
+          # the patched source; keep every unrelated prebuilt module intact.
+          gpu_modules=(
+            mali_kbase_mt6895.ko
+            mali_mgm_mt6895.ko
+            mali_prot_alloc_mt6895.ko
+          )
+          for module in "${gpu_modules[@]}"; do
+            test -s "input-dist/$module" || {
+              echo "FAIL: newly built GPU module is missing: $module" | tee -a "$REPORT"
+              echo "compatible=false" >> "$GITHUB_OUTPUT"
+              exit 1
+            }
+            cp -f "input-dist/$module" "device-kernel-reference/modules/$module"
+          done
+
           # kmod 29 on Ubuntu 22.04 can return an empty vermagic field for
           # valid modules such as sg.ko. Fall back to the ELF .modinfo string.
           get_module_vermagic() {
@@ -124,7 +133,8 @@ jobs:
             echo "Source build run: $SOURCE_RUN_ID"
             echo "Source artifact: $SOURCE_ARTIFACT_NAME"
             echo "Newly built .ko files: ${#built_modules[@]}"
-            echo "Preserved reference .ko files: ${#reference_modules[@]}"
+            echo "Packaged .ko files after targeted Mali overlay: ${#reference_modules[@]}"
+            echo "Built Mali modules overlaid into active module set: ${gpu_modules[*]}"
             echo "New kernel vermagic (conninfra): $new_vermagic"
             echo "Reference module vermagic (conninfra): $reference_vermagic"
             echo "New kernel module build flags: $new_vermagic_flags"
@@ -223,7 +233,7 @@ jobs:
             echo "Kernel-export CRC matches: $crc_checked"
             echo "Kernel-export CRC mismatches: $crc_mismatches"
             echo "External-module symbol references not checked against vmlinux.symvers: $crc_external"
-            echo "Reference modules with matching vermagic flags: ${#required_modules[@]}"
+            echo "Packaged modules with matching vermagic flags: ${#required_modules[@]}"
             echo "Informational release-tag differences: $release_tag_differences"
           } >> "$REPORT"
 
@@ -237,8 +247,8 @@ jobs:
           cp input-dist/Image.gz package/zephyr-kernel/Image.gz
           cp input-dist/mt6895.dtb package/zephyr-kernel/dtb/mt6895.dtb
 
-          # Preserve the complete prebuilt module set used by the shared
-          # device tree. Do not replace it with the partial newly-built set.
+          # Preserve the full shared module set, with only the three
+          # R32P1 Mali modules replaced by the freshly built versions above.
           cp -a device-kernel-reference/modules/. package/zephyr-kernel/modules/
           cp -a device-kernel-reference/kernel-headers/usr package/zephyr-kernel/kernel-headers/
           cp input-dist/*.ko package/zephyr-kernel/newly-built-modules/
@@ -261,8 +271,9 @@ jobs:
           BOARD_INCLUDE_DTB_IN_BOOTIMG=true
           BOARD_PREBUILT_DTBIMAGE_DIR=dtb
 
-          This package updates the kernel image and DTB while preserving the
-          shared device tree's existing module set and load manifests.
+          This package updates the kernel image and DTB, replaces the three
+          R32P1 Mali modules with freshly built binaries, and preserves every
+          other shared device-tree module plus the existing load manifests.
           It is not a boot.img, vendor_boot.img, recovery image, or flashable ZIP.
           Boot/vendor_boot must still be assembled using the matching ramdisk
           and bootconfig for the target installed firmware.
@@ -279,19 +290,24 @@ jobs:
             ABI/vmlinux.symvers
 
           Preserved from the shared Zephyr device-kernel reference tree:
-            modules/*.ko
+            all unrelated modules/*.ko
             modules/*.modules.load
             kernel-headers/usr/
 
-          newly-built-modules/ contains the external modules produced by the
-          current build.config.oplus6895 build. It is kept separate because
-          that build config does not rebuild every module referenced by the
-          shared device-tree module manifests. Do not replace modules/ with
-          newly-built-modules/.
+          Replaced in modules/ by the current patched R32P1 build:
+            mali_kbase_mt6895.ko
+            mali_mgm_mt6895.ko
+            mali_prot_alloc_mt6895.ko
+
+          newly-built-modules/ still contains the complete set of external
+          modules produced by build.config.oplus6895 for inspection. Only the
+          three Mali modules listed above are overlaid into the active modules/
+          directory; all unrelated prebuilt modules and load manifests remain
+          intact.
 
           ABI validation:
-            All referenced prebuilt modules exist.
-            Every referenced prebuilt module has matching vermagic build flags.
+            All modules referenced by the load manifests exist.
+            Every referenced active module has matching vermagic build flags.
             Kernel release-string differences are informational; module symbol CRCs are validated separately.
             Kernel-export symbol CRC mismatches: $crc_mismatches
             Kernel-export symbol CRC matches: $crc_checked
