@@ -1,0 +1,13 @@
+diff --git a/vendor/mediatek/kernel_modules/gpu/gpu_mali/mali_valhall/mali-r32p1/drivers/gpu/arm/midgard/context/mali_kbase_context.c b/vendor/mediatek/kernel_modules/gpu/gpu_mali/mali_valhall/mali-r32p1/drivers/gpu/arm/midgard/context/mali_kbase_context.c
+--- a/vendor/mediatek/kernel_modules/gpu/gpu_mali/mali_valhall/mali-r32p1/drivers/gpu/arm/midgard/context/mali_kbase_context.c
++++ b/vendor/mediatek/kernel_modules/gpu/gpu_mali/mali_valhall/mali-r32p1/drivers/gpu/arm/midgard/context/mali_kbase_context.c
+@@ -148,7 +148,7 @@ int kbase_context_common_init(struct kbase_context *kctx)
+ 	if (likely(kctx->filp)) {
+ 		struct pid *pid_struct;
+ 
+ 		rcu_read_lock();
+-		pid_struct = find_get_pid(kctx->tgid);
++		pid_struct = get_task_pid(current->group_leader, PIDTYPE_PID);
+ 		if (likely(pid_struct)) {
+ 			struct task_struct *task = pid_task(pid_struct, PIDTYPE_PID);
+ 
