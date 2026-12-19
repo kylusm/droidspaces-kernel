@@ -133,7 +133,7 @@ jobs:
             echo "Source build run: $SOURCE_RUN_ID"
             echo "Source artifact: $SOURCE_ARTIFACT_NAME"
             echo "Newly built .ko files: ${#built_modules[@]}"
-            echo "Reference .ko files after targeted Mali overlay: ${#reference_modules[@]}"
+            echo "Packaged .ko files after targeted Mali overlay: ${#reference_modules[@]}"
             echo "Built Mali modules overlaid into active module set: ${gpu_modules[*]}"
             echo "New kernel vermagic (conninfra): $new_vermagic"
             echo "Reference module vermagic (conninfra): $reference_vermagic"
@@ -233,7 +233,7 @@ jobs:
             echo "Kernel-export CRC matches: $crc_checked"
             echo "Kernel-export CRC mismatches: $crc_mismatches"
             echo "External-module symbol references not checked against vmlinux.symvers: $crc_external"
-            echo "Reference modules with matching vermagic flags: ${#required_modules[@]}"
+            echo "Packaged modules with matching vermagic flags: ${#required_modules[@]}"
             echo "Informational release-tag differences: $release_tag_differences"
           } >> "$REPORT"
 
@@ -306,8 +306,8 @@ jobs:
           intact.
 
           ABI validation:
-            All referenced prebuilt modules exist.
-            Every referenced prebuilt module has matching vermagic build flags.
+            All modules referenced by the load manifests exist.
+            Every referenced active module has matching vermagic build flags.
             Kernel release-string differences are informational; module symbol CRCs are validated separately.
             Kernel-export symbol CRC mismatches: $crc_mismatches
             Kernel-export symbol CRC matches: $crc_checked
