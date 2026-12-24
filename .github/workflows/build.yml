@@ -23,7 +23,7 @@ jobs:
       - name: Install build dependencies and repo tool
         run: |
           sudo apt-get update
-          sudo apt-get install -y bc bison build-essential ccache curl flex git git-lfs             libelf-dev libncurses5-dev libssl-dev lz4 python3 python-is-python3             rsync unzip wget zip zstd
+          sudo apt-get install -y bc bison build-essential ccache curl flex git git-lfs libelf-dev libncurses5-dev libssl-dev lz4 python3 python-is-python3 rsync unzip wget zip zstd
           mkdir -p "${HOME}/bin"
           curl -fsSL https://storage.googleapis.com/git-repo-downloads/repo -o "${HOME}/bin/repo"
           chmod a+x "${HOME}/bin/repo"
@@ -36,16 +36,36 @@ jobs:
           repo init -u https://github.com/oplus-mt6895/kernel_manifest.git -b cpa --depth=1
           repo sync -c --no-tags --no-clone-bundle -j2
 
-      - name: Apply Droidspaces GKI ABI patches
+      - name: Apply MT6895-safe Droidspaces GKI ABI patches
         working-directory: kernel-work/kernel-5.10
         run: |
           set -euxo pipefail
-          curl -fsSL "https://raw.githubusercontent.com/ravindu644/Droidspaces-OSS/main/Documentation/resources/kernel-patches/GKI/below-kernel-6.12/001.GKI-below-6.12-fix_sysvipc_kabi_6_7_8.patch" -o /tmp/droidspaces-sysvipc.patch
+          curl -fsSL "https://raw.githubusercontent.com/kylusm/droidspaces-kernel/main/patches/mt6895-sysvipc-kabi-collision-fix.patch" -o /tmp/mt6895-sysvipc-kabi.patch
           curl -fsSL "https://raw.githubusercontent.com/ravindu644/Droidspaces-OSS/main/Documentation/resources/kernel-patches/GKI/below-kernel-6.12/002.5.10_or_lower_use_android_abi_padding_for_posix_mqueue.patch" -o /tmp/droidspaces-mqueue.patch
-          patch --dry-run -p1 < /tmp/droidspaces-sysvipc.patch
-          patch -p1 < /tmp/droidspaces-sysvipc.patch
+          patch --dry-run -p1 < /tmp/mt6895-sysvipc-kabi.patch
+          patch -p1 < /tmp/mt6895-sysvipc-kabi.patch
           patch --dry-run -p1 < /tmp/droidspaces-mqueue.patch
           patch -p1 < /tmp/droidspaces-mqueue.patch
+          python3 - <<'PY'
+          from pathlib import Path
+          sched = Path("include/linux/sched.h").read_text()
+          shm = Path("include/linux/shm.h").read_text()
+          sem = Path("ipc/sem.c").read_text()
+          if "ANDROID_KABI_USE(1, struct sysv_sem sysvsem);" not in sched:
+              raise SystemExit("SysV SEM KABI slot is not installed in sched_entity")
+          if "_ANDROID_KABI_REPLACE(ANDROID_KABI_RESERVE(2); ANDROID_KABI_RESERVE(3), struct sysv_shm sysvshm);" not in sched:
+              raise SystemExit("SysV SHM KABI slots are not installed in sched_entity")
+          if "struct sysv_sem" in sched[sched.index("struct task_struct {"):]:
+              raise SystemExit("SysV SEM still occupies task_struct direct fields")
+          if "struct sysv_shm" in sched[sched.index("struct task_struct {"):]:
+              raise SystemExit("SysV SHM still occupies task_struct direct fields")
+          if "(task)->se.sysvshm.shm_clist" not in shm or "current->se.sysvsem.undo_list" not in sem:
+              raise SystemExit("SysV IPC references were not migrated to sched_entity")
+          for slot in range(4, 9):
+              if f"ANDROID_KABI_RESERVE({slot})" not in sched:
+                  raise SystemExit(f"task_struct KABI slot {slot} unexpectedly removed")
+          print("Verified: SysV IPC uses sched_entity KABI slots 1-3; Oplus task_struct slots 4-8 are preserved.")
+          PY
 
       - name: Enable Droidspaces-safe GKI options
         working-directory: kernel-work/kernel-5.10
@@ -90,8 +110,8 @@ jobs:
         run: |
           mkdir -p artifacts
           if [ -d kernel-work/out ]; then
-            find kernel-work/out -type f \( -name 'Image.gz' -o -name '*.dtb' -o -name '*.ko' -o -name 'vmlinux' -o -name 'System.map' \) -exec cp --parents {} artifacts/ \;
-            find kernel-work/out -type f -path '*/dist/*' -exec cp --parents {} artifacts/ \;
+            find kernel-work/out -type f -path '*/dist/Image.gz' -exec cp --parents {} artifacts/ \;
+            find kernel-work/out -type f -path '*/dist/mt6895.dtb' -exec cp --parents {} artifacts/ \;
           fi
           [ ! -f kernel-work/build.log ] || cp kernel-work/build.log artifacts/
           [ ! -f kernel-work/.repo/manifest.xml ] || cp kernel-work/.repo/manifest.xml artifacts/
