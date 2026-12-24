@@ -1,0 +1,111 @@
+name: Build Droidspaces kernel
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/build.yml"
+      - "README.md"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: droidspaces-kernel-build
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 420
+    steps:
+      - name: Free runner disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android/sdk
+          df -h
+
+      - name: Install build dependencies and repo tool
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bc bison build-essential ccache curl flex git git-lfs             libelf-dev libncurses5-dev libssl-dev lz4 python3 python-is-python3             rsync unzip wget zip zstd
+          mkdir -p "${HOME}/bin"
+          curl -fsSL https://storage.googleapis.com/git-repo-downloads/repo -o "${HOME}/bin/repo"
+          chmod a+x "${HOME}/bin/repo"
+          echo "${HOME}/bin" >> "$GITHUB_PATH"
+
+      - name: Sync MT6895 kernel source and modules
+        run: |
+          mkdir kernel-work
+          cd kernel-work
+          repo init -u https://github.com/oplus-mt6895/kernel_manifest.git -b cpa --depth=1
+          repo sync -c --no-tags --no-clone-bundle -j2
+
+      - name: Apply Droidspaces GKI ABI patches
+        working-directory: kernel-work/kernel-5.10
+        run: |
+          set -euxo pipefail
+          curl -fsSL "https://raw.githubusercontent.com/ravindu644/Droidspaces-OSS/main/Documentation/resources/kernel-patches/GKI/below-kernel-6.12/001.GKI-below-6.12-fix_sysvipc_kabi_6_7_8.patch" -o /tmp/droidspaces-sysvipc.patch
+          curl -fsSL "https://raw.githubusercontent.com/ravindu644/Droidspaces-OSS/main/Documentation/resources/kernel-patches/GKI/below-kernel-6.12/002.5.10_or_lower_use_android_abi_padding_for_posix_mqueue.patch" -o /tmp/droidspaces-mqueue.patch
+          patch --dry-run -p1 < /tmp/droidspaces-sysvipc.patch
+          patch -p1 < /tmp/droidspaces-sysvipc.patch
+          patch --dry-run -p1 < /tmp/droidspaces-mqueue.patch
+          patch -p1 < /tmp/droidspaces-mqueue.patch
+
+      - name: Enable Droidspaces-safe GKI options
+        working-directory: kernel-work/kernel-5.10
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("arch/arm64/configs/gki_defconfig")
+          lines = p.read_text().splitlines()
+          enabled = [
+              "CONFIG_SYSVIPC",
+              "CONFIG_POSIX_MQUEUE",
+              "CONFIG_IPC_NS",
+              "CONFIG_PID_NS",
+              "CONFIG_DEVTMPFS",
+              "CONFIG_NETFILTER_XT_MATCH_ADDRTYPE",
+              "CONFIG_USER_NS",
+              "CONFIG_IP6_NF_NAT",
+              "CONFIG_IP6_NF_TARGET_MASQUERADE",
+              "CONFIG_MACVLAN",
+              "CONFIG_TMPFS_POSIX_ACL",
+              "CONFIG_TMPFS_XATTR",
+          ]
+          keys = set(enabled)
+          lines = [line for line in lines
+                   if not any(line.startswith("# " + key + " is not set")
+                              or line.startswith(key + "=") for key in keys)]
+          lines.extend(key + "=y" for key in enabled)
+          p.write_text("\n".join(lines) + "\n")
+          PY
+
+      - name: Build kernel, DTB and modules
+        working-directory: kernel-work
+        env:
+          BUILD_CONFIG: build.config
+          CCACHE_DIR: ${{ github.workspace }}/.ccache
+        run: |
+          set -o pipefail
+          build/build.sh 2>&1 | tee build.log
+
+      - name: Collect build outputs
+        if: always()
+        run: |
+          mkdir -p artifacts
+          if [ -d kernel-work/out ]; then
+            find kernel-work/out -type f \( -name 'Image.gz' -o -name '*.dtb' -o -name '*.ko' -o -name 'vmlinux' -o -name 'System.map' \) -exec cp --parents {} artifacts/ \;
+            find kernel-work/out -type f -path '*/dist/*' -exec cp --parents {} artifacts/ \;
+          fi
+          [ ! -f kernel-work/build.log ] || cp kernel-work/build.log artifacts/
+          [ ! -f kernel-work/.repo/manifest.xml ] || cp kernel-work/.repo/manifest.xml artifacts/
+
+      - name: Upload kernel artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: droidspaces-mt6895-kernel
+          path: artifacts/
+          if-no-files-found: warn
+          compression-level: 1
