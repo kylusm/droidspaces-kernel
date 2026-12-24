@@ -10,7 +10,9 @@ Automated GitHub Actions build for the Oplus MT6895 kernel.
 
 ## Droidspaces configuration
 
-The workflow applies the GKI ABI patches required for Linux 5.10, then enables the Droidspaces GKI-supported options in `kernel-5.10/arch/arm64/configs/gki_defconfig`.
+The workflow applies an MT6895-specific SYSVIPC KABI fix and the Linux 5.10 POSIX message-queue ABI patch, then enables the Droidspaces GKI-supported options in `kernel-5.10/arch/arm64/configs/gki_defconfig`.
+
+The MT6895 SYSVIPC fix places the per-task semaphore/shared-memory state in unused `sched_entity` KABI slots 1–3. It deliberately preserves `task_struct` KABI slots 4–8, which are used by Oplus secureguard, and leaves Oplus scheduler vendor data intact.
 
 Enabled: SYSVIPC, POSIX message queues, PID/IPC namespaces, devtmpfs, addrtype match, user namespaces, IPv6 NAT, macvlan, and tmpfs ACL/xattrs.
 
@@ -20,4 +22,4 @@ Intentionally not enabled:
 
 ## Build
 
-A push to `main` or a manual run from the Actions tab starts the build. The `droidspaces-mt6895-kernel` artifact contains the available kernel image, DTBs, modules, build log, and synced manifest.
+The workflow is started manually from the Actions tab; pushes do not trigger builds. The `droidspaces-mt6895-kernel` artifact contains only `Image.gz`, `mt6895.dtb`, the build log, and the synced manifest. The original `boot.img` is kept outside this public repository and is used locally when packaging the final boot image.
