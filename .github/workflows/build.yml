@@ -61,8 +61,11 @@ jobs:
               raise SystemExit("SysV SHM still occupies task_struct direct fields")
           if "(task)->se.sysvshm.shm_clist" not in shm or "current->se.sysvsem.undo_list" not in sem:
               raise SystemExit("SysV IPC references were not migrated to sched_entity")
+          task_start = sched.index("struct task_struct {")
+          task_end = sched.index("randomized_struct_fields_end", task_start)
+          task = sched[task_start:task_end]
           for slot in range(4, 9):
-              if f"ANDROID_KABI_RESERVE({slot})" not in sched:
+              if f"ANDROID_KABI_RESERVE({slot})" not in task:
                   raise SystemExit(f"task_struct KABI slot {slot} unexpectedly removed")
           print("Verified: SysV IPC uses sched_entity KABI slots 1-3; Oplus task_struct slots 4-8 are preserved.")
           PY
