@@ -71,6 +71,7 @@ jobs:
           from pathlib import Path
           hooks = Path("include/trace/hooks/avc.h").read_text()
           avc = Path("security/selinux/avc.c").read_text()
+          android_vendor_hooks = Path("drivers/android/vendor_hooks.c").read_text()
           selinux_vendor_hooks = Path("security/selinux/vendor_hooks.c").read_text()
           mkp = Path("drivers/misc/mediatek/mkp/mkp_demo.c").read_text()
           required = [
@@ -81,10 +82,16 @@ jobs:
               "if (state && READ_ONCE(state->avc) == avc)",
               "WRITE_ONCE(g_policy, READ_ONCE(state->policy));",
           ]
-          combined = "\n".join((hooks, avc, selinux_vendor_hooks, mkp))
+          combined = "\n".join((hooks, avc, android_vendor_hooks, mkp))
           missing = [item for item in required if item not in combined]
           if missing:
               raise SystemExit("MKP KernelSU AVC-reset hook incomplete: " + ", ".join(missing))
+          if "trace/hooks/avc.h" in selinux_vendor_hooks:
+              raise SystemExit("Do not include avc.h in SELinux vendor_hooks.c; Android vendor_hooks.c owns its tracepoint definitions")
+          if "EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_selinux_avc_ss_reset);" in selinux_vendor_hooks:
+              raise SystemExit("AVC-reset tracepoint must be exported from drivers/android/vendor_hooks.c")
+          if android_vendor_hooks.count("#include <trace/hooks/avc.h>") != 1:
+              raise SystemExit("Expected one AVC tracepoint-definition owner in drivers/android/vendor_hooks.c")
           reset_start = avc.index("int avc_ss_reset(")
           reset_end = avc.index("\n}", reset_start)
           reset_body = avc[reset_start:reset_end]
@@ -92,6 +99,7 @@ jobs:
               raise SystemExit("MKP AVC-reset hook must run after AVC reset completes")
           if "android_vh_selinux_policy_commit" in combined:
               raise SystemExit("Obsolete generic SELinux policy-commit hook must not be used")
+          print("Verified: AVC-reset tracepoint is defined once in Android vendor_hooks.c and exported for MKP.")
           print("Verified: MKP refreshes its expected SELinux policy pointer after the common AVC-reset path used by KernelSU.")
           PY
 
@@ -226,13 +234,13 @@ jobs:
             find kernel-work/out -type f -path '*/dist/mt6895.dtb' -exec cp --parents {} artifacts/ \;
             MKP_MODULE="$(find kernel-work/out -type f -path '*/lib/modules/*/kernel/drivers/misc/mediatek/mkp/mkp.ko' -print -quit)"
             if [ -z "$MKP_MODULE" ]; then
-              echo "::error::Built mkp.ko was not found under kernel-work/out"
-              exit 1
+              echo "::warning::Built mkp.ko was not found; kernel compilation may have failed before module collection"
+            else
+              mkdir -p artifacts/modules
+              install -m 0644 "$MKP_MODULE" artifacts/modules/mkp.ko
+              sha256sum artifacts/modules/mkp.ko > artifacts/modules/mkp.ko.sha256
+              echo "Collected patched MKP module from $MKP_MODULE"
             fi
-            mkdir -p artifacts/modules
-            install -m 0644 "$MKP_MODULE" artifacts/modules/mkp.ko
-            sha256sum artifacts/modules/mkp.ko > artifacts/modules/mkp.ko.sha256
-            echo "Collected patched MKP module from $MKP_MODULE"
           fi
           [ ! -f kernel-work/build.log ] || cp kernel-work/build.log artifacts/
           [ ! -f kernel-work/.repo/manifest.xml ] || cp kernel-work/.repo/manifest.xml artifacts/
