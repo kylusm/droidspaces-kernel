@@ -26,7 +26,7 @@ diff --git a/security/selinux/ss/services.c b/security/selinux/ss/services.c
 diff --git a/security/selinux/vendor_hooks.c b/security/selinux/vendor_hooks.c
 --- a/security/selinux/vendor_hooks.c
 +++ b/security/selinux/vendor_hooks.c
-@@ -15,6 +15,7 @@
+@@ -14,6 +14,7 @@
  #include <trace/hooks/selinux.h>
  
  EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_selinux_is_initialized);
