@@ -36,16 +36,19 @@ jobs:
           repo init -u https://github.com/oplus-mt6895/kernel_manifest.git -b cpa --depth=1
           repo sync -c --no-tags --no-clone-bundle -j2
 
-      - name: Apply MT6895-safe Droidspaces GKI ABI patches
+      - name: Apply MT6895-safe ABI and MKP SELinux reload patches
         working-directory: kernel-work/kernel-5.10
         run: |
           set -euxo pipefail
           curl -fsSL "https://raw.githubusercontent.com/kylusm/droidspaces-kernel/main/patches/mt6895-sysvipc-kabi-collision-fix.patch" -o /tmp/mt6895-sysvipc-kabi.patch
           curl -fsSL "https://raw.githubusercontent.com/ravindu644/Droidspaces-OSS/main/Documentation/resources/kernel-patches/GKI/below-kernel-6.12/002.5.10_or_lower_use_android_abi_padding_for_posix_mqueue.patch" -o /tmp/droidspaces-mqueue.patch
+          curl -fsSL "https://raw.githubusercontent.com/kylusm/droidspaces-kernel/main/patches/mt6895-mkp-selinux-policy-reload-fix.patch" -o /tmp/mt6895-mkp-selinux-policy-reload-fix.patch
           patch --dry-run -p1 < /tmp/mt6895-sysvipc-kabi.patch
           patch -p1 < /tmp/mt6895-sysvipc-kabi.patch
           patch --dry-run -p1 < /tmp/droidspaces-mqueue.patch
           patch -p1 < /tmp/droidspaces-mqueue.patch
+          patch --dry-run -p1 < /tmp/mt6895-mkp-selinux-policy-reload-fix.patch
+          patch -p1 < /tmp/mt6895-mkp-selinux-policy-reload-fix.patch
           python3 - <<'PY'
           from pathlib import Path
           sched = Path("include/linux/sched.h").read_text()
@@ -68,6 +71,27 @@ jobs:
               if f"ANDROID_KABI_RESERVE({slot})" not in task:
                   raise SystemExit(f"task_struct KABI slot {slot} unexpectedly removed")
           print("Verified: SysV IPC uses sched_entity KABI slots 1-3; Oplus task_struct slots 4-8 are preserved.")
+          PY
+          python3 - <<'PY'
+          from pathlib import Path
+          hooks = Path("include/trace/hooks/selinux.h").read_text()
+          services = Path("security/selinux/ss/services.c").read_text()
+          vendor_hooks = Path("drivers/android/vendor_hooks.c").read_text()
+          mkp = Path("drivers/misc/mediatek/mkp/mkp_demo.c").read_text()
+          required = [
+              "DECLARE_HOOK(android_vh_selinux_policy_commit,",
+              "trace_android_vh_selinux_policy_commit(state);",
+              "EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_selinux_policy_commit);",
+              "register_trace_android_vh_selinux_policy_commit(",
+              "WRITE_ONCE(g_policy, READ_ONCE(state->policy));",
+          ]
+          combined = "\n".join((hooks, services, vendor_hooks, mkp))
+          missing = [item for item in required if item not in combined]
+          if missing:
+              raise SystemExit("MKP SELinux reload hook incomplete: " + ", ".join(missing))
+          if services.index("trace_android_vh_selinux_policy_commit(state);") > services.index("trace_android_vh_selinux_is_initialized(state);"):
+              raise SystemExit("SELinux policy commit hook must run before first-init hook")
+          print("Verified: every SELinux policy commit notifies MKP to refresh only its expected policy pointer.")
           PY
 
       - name: Enable Droidspaces-safe GKI options
