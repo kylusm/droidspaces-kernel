@@ -71,7 +71,7 @@ jobs:
           from pathlib import Path
           hooks = Path("include/trace/hooks/selinux.h").read_text()
           services = Path("security/selinux/ss/services.c").read_text()
-          vendor_hooks = Path("drivers/android/vendor_hooks.c").read_text()
+          selinux_vendor_hooks = Path("security/selinux/vendor_hooks.c").read_text()
           mkp = Path("drivers/misc/mediatek/mkp/mkp_demo.c").read_text()
           required = [
               "DECLARE_HOOK(android_vh_selinux_policy_commit,",
@@ -80,7 +80,7 @@ jobs:
               "register_trace_android_vh_selinux_policy_commit(",
               "WRITE_ONCE(g_policy, READ_ONCE(state->policy));",
           ]
-          combined = "\n".join((hooks, services, vendor_hooks, mkp))
+          combined = "\n".join((hooks, services, selinux_vendor_hooks, mkp))
           missing = [item for item in required if item not in combined]
           if missing:
               raise SystemExit("MKP SELinux reload hook incomplete: " + ", ".join(missing))
