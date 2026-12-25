@@ -15,11 +15,6 @@ jobs:
     runs-on: ubuntu-22.04
     timeout-minutes: 420
     steps:
-      - name: Free runner disk space
-        run: |
-          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android/sdk
-          df -h
-
       - name: Install build dependencies and repo tool
         run: |
           sudo apt-get update
