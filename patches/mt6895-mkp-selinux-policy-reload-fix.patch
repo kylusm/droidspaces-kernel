@@ -77,4 +77,3 @@ index c65630d..ff4cd1b 100644
 +	trace_android_vh_selinux_avc_ss_reset(avc, seqno);
  	return rc;
  }
- 
