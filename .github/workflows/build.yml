@@ -128,9 +128,27 @@ jobs:
           if not path.is_file():
               raise SystemExit(f"Missing kernel config fragment: {path}")
 
+          # The kernel Kconfig currently defaults signed-regdb to y even when
+          # CFG80211_CERTIFICATION_ONUS is off. Make that default conditional so
+          # the explicit n in oplus6895.config survives olddefconfig.
+          kconfig = Path("net/wireless/Kconfig")
+          source = kconfig.read_text()
+          old = '''config CFG80211_REQUIRE_SIGNED_REGDB
+          	bool "require regdb signature" if CFG80211_CERTIFICATION_ONUS
+          	default y'''
+          new = '''config CFG80211_REQUIRE_SIGNED_REGDB
+          	bool "require regdb signature" if CFG80211_CERTIFICATION_ONUS
+          	default y if CFG80211_CERTIFICATION_ONUS
+          	default n'''
+          if source.count(old) != 1:
+              raise SystemExit("Unexpected CFG80211_REQUIRE_SIGNED_REGDB Kconfig definition")
+          kconfig.write_text(source.replace(old, new, 1))
+          print("Patched cfg80211: signed regdb defaults on only for certification-onus builds.")
+
           disabled = (
               "CONFIG_CFG80211_REQUIRE_SIGNED_REGDB",
               "CONFIG_CFG80211_USE_KERNEL_REGDB_KEYS",
+              "CONFIG_OPLUS_FEATURE_SAUPWK",
           )
           lines = path.read_text().splitlines()
           lines = [
@@ -174,6 +192,7 @@ jobs:
           expected = {
               "CONFIG_CFG80211_REQUIRE_SIGNED_REGDB": "n",
               "CONFIG_CFG80211_USE_KERNEL_REGDB_KEYS": "n",
+              "CONFIG_OPLUS_FEATURE_SAUPWK": "n",
           }
           wrong = {
               key: values.get(key, "<missing>")
