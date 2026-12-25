@@ -23,25 +23,17 @@ diff --git a/security/selinux/ss/services.c b/security/selinux/ss/services.c
  
  	if (!selinux_initialized(state)) {
  		/*
-diff --git a/drivers/android/vendor_hooks.c b/drivers/android/vendor_hooks.c
---- a/drivers/android/vendor_hooks.c
-+++ b/drivers/android/vendor_hooks.c
-@@ -50,6 +50,7 @@
- #include <trace/hooks/sys.h>
- #include <trace/hooks/traps.h>
- #include <trace/hooks/avc.h>
-+#include <trace/hooks/selinux.h>
- #include <trace/hooks/creds.h>
- #include <trace/hooks/module.h>
- #include <trace/hooks/memory.h>
-@@ -280,6 +280,7 @@
- EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_selinux_avc_node_delete);
- EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_selinux_avc_node_replace);
- EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_selinux_avc_lookup);
+diff --git a/security/selinux/vendor_hooks.c b/security/selinux/vendor_hooks.c
+--- a/security/selinux/vendor_hooks.c
++++ b/security/selinux/vendor_hooks.c
+@@ -15,6 +15,7 @@
+ #include <trace/hooks/selinux.h>
+ 
+ EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_selinux_is_initialized);
 +EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_selinux_policy_commit);
- EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_blk_alloc_rqs);
- EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_blk_rq_ctx_init);
- EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_commit_creds);
+ 
+ /*
+  * For type visibility
 diff --git a/drivers/misc/mediatek/mkp/mkp_demo.c b/drivers/misc/mediatek/mkp/mkp_demo.c
 --- a/drivers/misc/mediatek/mkp/mkp_demo.c
 +++ b/drivers/misc/mediatek/mkp/mkp_demo.c
@@ -73,5 +65,3 @@ diff --git a/drivers/misc/mediatek/mkp/mkp_demo.c b/drivers/misc/mediatek/mkp/mk
 +	}
 +
  	if (policy_ctrl[MKP_POLICY_TASK_CRED] ||
- 		policy_ctrl[MKP_POLICY_SELINUX_STATE]) {
- 		ret = register_trace_android_vh_check_mmap_file(
