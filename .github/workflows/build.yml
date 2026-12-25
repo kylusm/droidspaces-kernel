@@ -38,6 +38,11 @@ jobs:
           curl -fsSL "https://raw.githubusercontent.com/kylusm/droidspaces-kernel/main/patches/mt6895-sysvipc-kabi-collision-fix.patch" -o /tmp/mt6895-sysvipc-kabi.patch
           curl -fsSL "https://raw.githubusercontent.com/ravindu644/Droidspaces-OSS/main/Documentation/resources/kernel-patches/GKI/below-kernel-6.12/002.5.10_or_lower_use_android_abi_padding_for_posix_mqueue.patch" -o /tmp/droidspaces-mqueue.patch
           curl -fsSL "https://raw.githubusercontent.com/kylusm/droidspaces-kernel/main/patches/mt6895-mkp-selinux-policy-reload-fix.patch" -o /tmp/mt6895-mkp-selinux-policy-reload-fix.patch
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("/tmp/mt6895-mkp-selinux-policy-reload-fix.patch")
+          p.write_bytes(p.read_bytes().rstrip() + b"\\n")
+          PY
           patch --dry-run -p1 < /tmp/mt6895-sysvipc-kabi.patch
           patch -p1 < /tmp/mt6895-sysvipc-kabi.patch
           patch --dry-run -p1 < /tmp/droidspaces-mqueue.patch
