@@ -29,7 +29,6 @@ index 000000000..000000000 100644
  		trace_android_vh_selinux_is_initialized(state);
  	}
  
-+
  	/* Free the old policy */
  	synchronize_rcu();
  	selinux_policy_free(oldpolicy);
@@ -65,10 +64,7 @@ index 000000000..000000000 100644
  static void check_selinux_state(struct ratelimit_state *rs)
  {
  	ratelimit_set_flags(rs, RATELIMIT_MSG_ON_RELEASE);
-@@ -508,6 +516,7 @@ static void check_selinux_state(struct ratelimit_state *rs)
- 		g_selinux_state->policy != g_policy)) {
- 		MKP_ERR("%s:%d: selinux_state is not matched\\n", __func__, __LINE__);
-@@ -891,6 +900,12 @@ int __init mkp_demo_init(void)
+@@ -888,6 +896,12 @@ int __init mkp_demo_init(void)
  		if (ret) {
  			ret_erri_line = __LINE__;
  			goto failed;
