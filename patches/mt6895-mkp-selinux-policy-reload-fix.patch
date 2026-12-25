@@ -1,67 +1,78 @@
-diff --git a/include/trace/hooks/selinux.h b/include/trace/hooks/selinux.h
---- a/include/trace/hooks/selinux.h
-+++ b/include/trace/hooks/selinux.h
-@@ -15,6 +15,9 @@
- DECLARE_HOOK(android_vh_selinux_is_initialized,
- 	TP_PROTO(const struct selinux_state *state),
- 	TP_ARGS(state));
-+DECLARE_HOOK(android_vh_selinux_policy_commit,
-+	TP_PROTO(const struct selinux_state *state),
-+	TP_ARGS(state));
+diff --git a/include/trace/hooks/avc.h b/include/trace/hooks/avc.h
+--- a/include/trace/hooks/avc.h
++++ b/include/trace/hooks/avc.h
+@@ -12,6 +12,7 @@
+  * mechanism for vendor modules to hook and extend functionality
+  */
+ struct avc_node;
++struct selinux_avc;
+ DECLARE_HOOK(android_vh_selinux_avc_insert,
+ 	TP_PROTO(const struct avc_node *node),
+ 	TP_ARGS(node));
+@@ -27,6 +28,9 @@
+ DECLARE_HOOK(android_vh_selinux_avc_lookup,
+ 	TP_PROTO(const struct avc_node *node, u32 ssid, u32 tsid, u16 tclass),
+ 	TP_ARGS(node, ssid, tsid, tclass));
++DECLARE_HOOK(android_vh_selinux_avc_ss_reset,
++	TP_PROTO(struct selinux_avc *avc, u32 seqno),
++	TP_ARGS(avc, seqno));
  
- #endif /* _TRACE_HOOK_SELINUX_H */
+ #endif /* _TRACE_HOOK_AVC_H */
  /* This part must be outside protection */
-diff --git a/security/selinux/ss/services.c b/security/selinux/ss/services.c
---- a/security/selinux/ss/services.c
-+++ b/security/selinux/ss/services.c
-@@ -2252,6 +2252,8 @@
+diff --git a/security/selinux/avc.c b/security/selinux/avc.c
+--- a/security/selinux/avc.c
++++ b/security/selinux/avc.c
+@@ -1019,6 +1019,7 @@
+ 	}
  
- 	/* Load the policycaps from the new policy */
- 	security_load_policycaps(state, newpolicy);
-+
-+	trace_android_vh_selinux_policy_commit(state);
+ 	avc_latest_notif_update(avc, seqno, 0);
++	trace_android_vh_selinux_avc_ss_reset(avc, seqno);
+ 	return rc;
+ }
  
- 	if (!selinux_initialized(state)) {
- 		/*
 diff --git a/security/selinux/vendor_hooks.c b/security/selinux/vendor_hooks.c
 --- a/security/selinux/vendor_hooks.c
 +++ b/security/selinux/vendor_hooks.c
-@@ -14,6 +14,7 @@
+@@ -12,8 +12,10 @@
+ #include <trace/hooks/vendor_hooks.h>
+ #include <linux/tracepoint.h>
  #include <trace/hooks/selinux.h>
++#include <trace/hooks/avc.h>
  
  EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_selinux_is_initialized);
-+EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_selinux_policy_commit);
++EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_selinux_avc_ss_reset);
  
  /*
   * For type visibility
 diff --git a/drivers/misc/mediatek/mkp/mkp_demo.c b/drivers/misc/mediatek/mkp/mkp_demo.c
 --- a/drivers/misc/mediatek/mkp/mkp_demo.c
 +++ b/drivers/misc/mediatek/mkp/mkp_demo.c
-@@ -497,6 +497,13 @@
+@@ -497,6 +497,15 @@
  	}
  }
  
-+static void probe_android_vh_selinux_policy_commit(void *ignore,
-+	const struct selinux_state *state)
++static void probe_android_vh_selinux_avc_ss_reset(void *ignore,
++	struct selinux_avc *avc, u32 seqno)
 +{
-+	if (state == READ_ONCE(g_selinux_state))
++	const struct selinux_state *state = READ_ONCE(g_selinux_state);
++
++	if (state && READ_ONCE(state->avc) == avc)
 +		WRITE_ONCE(g_policy, READ_ONCE(state->policy));
 +}
 +
  static void check_selinux_state(struct ratelimit_state *rs)
  {
  	ratelimit_set_flags(rs, RATELIMIT_MSG_ON_RELEASE);
-@@ -895,6 +895,15 @@
+@@ -893,6 +902,12 @@
+ 			ret_erri_line = __LINE__;
+ 			goto failed;
  		}
- 	}
- 
-+	if (policy_ctrl[MKP_POLICY_SELINUX_STATE] != 0) {
-+		ret = register_trace_android_vh_selinux_policy_commit(
-+				probe_android_vh_selinux_policy_commit, NULL);
++		ret = register_trace_android_vh_selinux_avc_ss_reset(
++				probe_android_vh_selinux_avc_ss_reset, NULL);
 +		if (ret) {
 +			ret_erri_line = __LINE__;
 +			goto failed;
 +		}
-+	}
-+
+ 	}
+ 
  	if (policy_ctrl[MKP_POLICY_TASK_CRED] ||
