@@ -118,6 +118,35 @@ jobs:
           p.write_text("\n".join(lines) + "\n")
           PY
 
+      - name: Disable signed wireless regulatory database requirement
+        working-directory: kernel-work/kernel-5.10
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          path = Path("kernel/configs/oplus6895.config")
+          if not path.is_file():
+              raise SystemExit(f"Missing kernel config fragment: {path}")
+
+          disabled = (
+              "CONFIG_CFG80211_REQUIRE_SIGNED_REGDB",
+              "CONFIG_CFG80211_USE_KERNEL_REGDB_KEYS",
+          )
+          lines = path.read_text().splitlines()
+          lines = [
+              line for line in lines
+              if not any(
+                  line.startswith(f"{key}=") or line == f"# {key} is not set"
+                  for key in disabled
+              )
+          ]
+          lines.extend(f"# {key} is not set" for key in disabled)
+          path.write_text("\n".join(lines) + "\n")
+          print("Disabled signed regulatory database requirement and kernel regdb keys:")
+          for key in disabled:
+              print(f"  # {key} is not set")
+          PY
+
       - name: Build kernel, DTB and modules
         working-directory: kernel-work
         env:
@@ -126,6 +155,38 @@ jobs:
         run: |
           set -o pipefail
           build/build.sh 2>&1 | tee build.log
+          python3 - <<'PY'
+          from pathlib import Path
+
+          config = Path("out/android12-5.10/kernel-5.10/.config")
+          if not config.is_file():
+              raise SystemExit(f"Built kernel config not found: {config}")
+
+          values = {}
+          for line in config.read_text().splitlines():
+              if line.startswith("CONFIG_") and "=" in line:
+                  key, value = line.split("=", 1)
+                  values[key] = value
+              elif line.startswith("# CONFIG_") and line.endswith(" is not set"):
+                  key = line[2:-11]
+                  values[key] = "n"
+
+          expected = {
+              "CONFIG_CFG80211_REQUIRE_SIGNED_REGDB": "n",
+              "CONFIG_CFG80211_USE_KERNEL_REGDB_KEYS": "n",
+          }
+          wrong = {
+              key: values.get(key, "<missing>")
+              for key, value in expected.items()
+              if values.get(key) != value
+          }
+          if wrong:
+              raise SystemExit(f"Signed-regdb config verification failed: {wrong}")
+
+          print("Verified in final .config:")
+          for key in expected:
+              print(f"  {key}=n")
+          PY
 
       - name: Collect build outputs
         if: always()
