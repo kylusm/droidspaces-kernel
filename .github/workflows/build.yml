@@ -194,17 +194,21 @@ jobs:
               "CONFIG_CFG80211_USE_KERNEL_REGDB_KEYS": "n",
               "CONFIG_OPLUS_FEATURE_SAUPWK": "n",
           }
+          # Kconfig may omit hidden symbols whose resolved value is n.
+          # Treat an absent entry as n, while still rejecting explicit y or m.
+          actual = {key: values.get(key, "n") for key in expected}
           wrong = {
-              key: values.get(key, "<missing>")
+              key: actual[key]
               for key, value in expected.items()
-              if values.get(key) != value
+              if actual[key] != value
           }
           if wrong:
-              raise SystemExit(f"Signed-regdb config verification failed: {wrong}")
+              raise SystemExit(f"Kernel config verification failed: {wrong}")
 
-          print("Verified in final .config:")
+          print("Verified in final .config (missing hidden entries resolve to n):")
           for key in expected:
-              print(f"  {key}=n")
+              origin = " (implicit n; omitted by Kconfig)" if key not in values else ""
+              print(f"  {key}={actual[key]}{origin}")
           PY
 
       - name: Collect build outputs
