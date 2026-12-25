@@ -9,48 +9,42 @@ diff --git a/include/trace/hooks/avc.h b/include/trace/hooks/avc.h
  DECLARE_HOOK(android_vh_selinux_avc_insert,
  	TP_PROTO(const struct avc_node *node),
  	TP_ARGS(node));
-@@ -27,6 +28,9 @@
- DECLARE_HOOK(android_vh_selinux_avc_lookup,
+@@ -27,6 +28,9 @@ DECLARE_HOOK(android_vh_selinux_avc_lookup,
  	TP_PROTO(const struct avc_node *node, u32 ssid, u32 tsid, u16 tclass),
  	TP_ARGS(node, ssid, tsid, tclass));
 +DECLARE_HOOK(android_vh_selinux_avc_ss_reset,
 +	TP_PROTO(struct selinux_avc *avc, u32 seqno),
 +	TP_ARGS(avc, seqno));
- 
+
  #endif /* _TRACE_HOOK_AVC_H */
  /* This part must be outside protection */
 diff --git a/security/selinux/avc.c b/security/selinux/avc.c
 --- a/security/selinux/avc.c
 +++ b/security/selinux/avc.c
-@@ -1019,6 +1019,7 @@
+@@ -1019,6 +1019,7 @@ int avc_ss_reset(struct selinux_avc *avc, u32 seqno)
  	}
- 
+
  	avc_latest_notif_update(avc, seqno, 0);
 +	trace_android_vh_selinux_avc_ss_reset(avc, seqno);
  	return rc;
  }
- 
-diff --git a/security/selinux/vendor_hooks.c b/security/selinux/vendor_hooks.c
---- a/security/selinux/vendor_hooks.c
-+++ b/security/selinux/vendor_hooks.c
-@@ -12,8 +12,10 @@
- #include <trace/hooks/vendor_hooks.h>
- #include <linux/tracepoint.h>
- #include <trace/hooks/selinux.h>
-+#include <trace/hooks/avc.h>
- 
- EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_selinux_is_initialized);
+diff --git a/drivers/android/vendor_hooks.c b/drivers/android/vendor_hooks.c
+--- a/drivers/android/vendor_hooks.c
++++ b/drivers/android/vendor_hooks.c
+@@ -275,6 +275,7 @@ EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_selinux_avc_node_replace);
+ EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_selinux_avc_lookup);
 +EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_selinux_avc_ss_reset);
- 
- /*
-  * For type visibility
+ EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_blk_alloc_rqs);
+ EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_blk_rq_ctx_init);
+ EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_commit_creds);
 diff --git a/drivers/misc/mediatek/mkp/mkp_demo.c b/drivers/misc/mediatek/mkp/mkp_demo.c
 --- a/drivers/misc/mediatek/mkp/mkp_demo.c
 +++ b/drivers/misc/mediatek/mkp/mkp_demo.c
-@@ -497,6 +497,15 @@
+@@ -497,6 +497,15 @@ static void probe_android_vh_selinux_is_initialized(void *ignore,
+ 		schedule_work(avc_work);
  	}
  }
- 
+
 +static void probe_android_vh_selinux_avc_ss_reset(void *ignore,
 +	struct selinux_avc *avc, u32 seqno)
 +{
@@ -63,7 +57,7 @@ diff --git a/drivers/misc/mediatek/mkp/mkp_demo.c b/drivers/misc/mediatek/mkp/mk
  static void check_selinux_state(struct ratelimit_state *rs)
  {
  	ratelimit_set_flags(rs, RATELIMIT_MSG_ON_RELEASE);
-@@ -893,6 +902,12 @@
+@@ -893,6 +902,12 @@ if (policy_ctrl[MKP_POLICY_SELINUX_STATE] != 0) {
  			ret_erri_line = __LINE__;
  			goto failed;
  		}
@@ -74,5 +68,3 @@ diff --git a/drivers/misc/mediatek/mkp/mkp_demo.c b/drivers/misc/mediatek/mkp/mk
 +			goto failed;
 +		}
  	}
- 
- 	if (policy_ctrl[MKP_POLICY_TASK_CRED] ||
