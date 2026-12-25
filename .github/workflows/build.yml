@@ -31,7 +31,7 @@ jobs:
           repo init -u https://github.com/oplus-mt6895/kernel_manifest.git -b cpa --depth=1
           repo sync -c --no-tags --no-clone-bundle -j2
 
-      - name: Apply MT6895-safe ABI and MKP SELinux reload patches
+      - name: Apply MT6895 ABI and KernelSU-compatible MKP patches
         working-directory: kernel-work/kernel-5.10
         run: |
           set -euxo pipefail
@@ -69,24 +69,30 @@ jobs:
           PY
           python3 - <<'PY'
           from pathlib import Path
-          hooks = Path("include/trace/hooks/selinux.h").read_text()
-          services = Path("security/selinux/ss/services.c").read_text()
+          hooks = Path("include/trace/hooks/avc.h").read_text()
+          avc = Path("security/selinux/avc.c").read_text()
           selinux_vendor_hooks = Path("security/selinux/vendor_hooks.c").read_text()
           mkp = Path("drivers/misc/mediatek/mkp/mkp_demo.c").read_text()
           required = [
-              "DECLARE_HOOK(android_vh_selinux_policy_commit,",
-              "trace_android_vh_selinux_policy_commit(state);",
-              "EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_selinux_policy_commit);",
-              "register_trace_android_vh_selinux_policy_commit(",
+              "DECLARE_HOOK(android_vh_selinux_avc_ss_reset,",
+              "trace_android_vh_selinux_avc_ss_reset(avc, seqno);",
+              "EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_selinux_avc_ss_reset);",
+              "register_trace_android_vh_selinux_avc_ss_reset(",
+              "if (state && READ_ONCE(state->avc) == avc)",
               "WRITE_ONCE(g_policy, READ_ONCE(state->policy));",
           ]
-          combined = "\n".join((hooks, services, selinux_vendor_hooks, mkp))
+          combined = "\n".join((hooks, avc, selinux_vendor_hooks, mkp))
           missing = [item for item in required if item not in combined]
           if missing:
-              raise SystemExit("MKP SELinux reload hook incomplete: " + ", ".join(missing))
-          if services.index("trace_android_vh_selinux_policy_commit(state);") > services.index("trace_android_vh_selinux_is_initialized(state);"):
-              raise SystemExit("SELinux policy commit hook must run before first-init hook")
-          print("Verified: every SELinux policy commit notifies MKP to refresh only its expected policy pointer.")
+              raise SystemExit("MKP KernelSU AVC-reset hook incomplete: " + ", ".join(missing))
+          reset_start = avc.index("int avc_ss_reset(")
+          reset_end = avc.index("\n}", reset_start)
+          reset_body = avc[reset_start:reset_end]
+          if reset_body.index("avc_latest_notif_update(avc, seqno, 0);") > reset_body.index("trace_android_vh_selinux_avc_ss_reset(avc, seqno);"):
+              raise SystemExit("MKP AVC-reset hook must run after AVC reset completes")
+          if "android_vh_selinux_policy_commit" in combined:
+              raise SystemExit("Obsolete generic SELinux policy-commit hook must not be used")
+          print("Verified: MKP refreshes its expected SELinux policy pointer after the common AVC-reset path used by KernelSU.")
           PY
 
       - name: Enable Droidspaces-safe GKI options
