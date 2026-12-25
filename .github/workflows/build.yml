@@ -134,6 +134,15 @@ jobs:
           if [ -d kernel-work/out ]; then
             find kernel-work/out -type f -path '*/dist/Image.gz' -exec cp --parents {} artifacts/ \;
             find kernel-work/out -type f -path '*/dist/mt6895.dtb' -exec cp --parents {} artifacts/ \;
+            MKP_MODULE="$(find kernel-work/out -type f -path '*/lib/modules/*/kernel/drivers/misc/mediatek/mkp/mkp.ko' -print -quit)"
+            if [ -z "$MKP_MODULE" ]; then
+              echo "::error::Built mkp.ko was not found under kernel-work/out"
+              exit 1
+            fi
+            mkdir -p artifacts/modules
+            install -m 0644 "$MKP_MODULE" artifacts/modules/mkp.ko
+            sha256sum artifacts/modules/mkp.ko > artifacts/modules/mkp.ko.sha256
+            echo "Collected patched MKP module from $MKP_MODULE"
           fi
           [ ! -f kernel-work/build.log ] || cp kernel-work/build.log artifacts/
           [ ! -f kernel-work/.repo/manifest.xml ] || cp kernel-work/.repo/manifest.xml artifacts/
