@@ -1,0 +1,84 @@
+diff --git a/include/trace/hooks/selinux.h b/include/trace/hooks/selinux.h
+index 000000000..000000000 100644
+--- a/include/trace/hooks/selinux.h
++++ b/include/trace/hooks/selinux.h
+@@ -15,6 +15,9 @@ struct selinux_state;
+ DECLARE_HOOK(android_vh_selinux_is_initialized,
+ 	TP_PROTO(const struct selinux_state *state),
+ 	TP_ARGS(state));
++DECLARE_HOOK(android_vh_selinux_policy_commit,
++	TP_PROTO(const struct selinux_state *state),
++	TP_ARGS(state));
+ 
+ #endif /* _TRACE_HOOK_SELINUX_H */
+ /* This part must be outside protection */
+diff --git a/security/selinux/ss/services.c b/security/selinux/ss/services.c
+index 000000000..000000000 100644
+--- a/security/selinux/ss/services.c
++++ b/security/selinux/ss/services.c
+@@ -2252,6 +2252,8 @@ void selinux_policy_commit(struct selinux_state *state,
+ 	/* Load the policycaps from the new policy */
+ 	security_load_policycaps(state, newpolicy);
+ 
++	trace_android_vh_selinux_policy_commit(state);
++
+ 	if (!selinux_initialized(state)) {
+ 		/*
+ 		 * After first policy load, the security server is
+@@ -2265,6 +2267,7 @@ void selinux_policy_commit(struct selinux_state *state,
+ 		trace_android_vh_selinux_is_initialized(state);
+ 	}
+ 
++
+ 	/* Free the old policy */
+ 	synchronize_rcu();
+ 	selinux_policy_free(oldpolicy);
+diff --git a/drivers/android/vendor_hooks.c b/drivers/android/vendor_hooks.c
+index 000000000..000000000 100644
+--- a/drivers/android/vendor_hooks.c
++++ b/drivers/android/vendor_hooks.c
+@@ -50,6 +50,7 @@
+ #include <trace/hooks/traps.h>
+ #include <trace/hooks/avc.h>
++#include <trace/hooks/selinux.h>
+ #include <trace/hooks/creds.h>
+ #include <trace/hooks/module.h>
+@@ -279,6 +280,7 @@ EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_selinux_avc_node_replace);
+ EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_selinux_avc_lookup);
++EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_selinux_policy_commit);
+ EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_blk_alloc_rqs);
+diff --git a/drivers/misc/mediatek/mkp/mkp_demo.c b/drivers/misc/mediatek/mkp/mkp_demo.c
+index 000000000..000000000 100644
+--- a/drivers/misc/mediatek/mkp/mkp_demo.c
++++ b/drivers/misc/mediatek/mkp/mkp_demo.c
+@@ -482,6 +482,14 @@ static void probe_android_vh_selinux_is_initialized(void *ignore,
+ 	}
+ }
+ 
++static void probe_android_vh_selinux_policy_commit(void *ignore,
++	const struct selinux_state *state)
++{
++	if (state == READ_ONCE(g_selinux_state))
++		WRITE_ONCE(g_policy, READ_ONCE(state->policy));
++}
++
+ static void check_selinux_state(struct ratelimit_state *rs)
+ {
+ 	ratelimit_set_flags(rs, RATELIMIT_MSG_ON_RELEASE);
+@@ -508,6 +516,7 @@ static void check_selinux_state(struct ratelimit_state *rs)
+ 		g_selinux_state->policy != g_policy)) {
+ 		MKP_ERR("%s:%d: selinux_state is not matched\\n", __func__, __LINE__);
+@@ -891,6 +900,12 @@ int __init mkp_demo_init(void)
+ 		if (ret) {
+ 			ret_erri_line = __LINE__;
+ 			goto failed;
+ 		}
++		ret = register_trace_android_vh_selinux_policy_commit(
++				probe_android_vh_selinux_policy_commit, NULL);
++		if (ret) {
++			ret_erri_line = __LINE__;
++			goto failed;
++		}
+ 	}
+ 
+ 	if (policy_ctrl[MKP_POLICY_TASK_CRED] ||
