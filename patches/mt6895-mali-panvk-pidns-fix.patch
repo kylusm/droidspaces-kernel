@@ -1,0 +1,79 @@
+diff --git a/vendor/mediatek/kernel_modules/gpu/gpu_mali/mali_valhall/mali-r32p1/drivers/gpu/arm/midgard/context/mali_kbase_context.c b/vendor/mediatek/kernel_modules/gpu/gpu_mali/mali_valhall/mali-r32p1/drivers/gpu/arm/midgard/context/mali_kbase_context.c
+index 4f299e5..ae96757 100644
+--- a/vendor/mediatek/kernel_modules/gpu/gpu_mali/mali_valhall/mali-r32p1/drivers/gpu/arm/midgard/context/mali_kbase_context.c
++++ b/vendor/mediatek/kernel_modules/gpu/gpu_mali/mali_valhall/mali-r32p1/drivers/gpu/arm/midgard/context/mali_kbase_context.c
+@@ -145,37 +145,12 @@ int kbase_context_common_init(struct kbase_context *kctx)
+ 
+ 	/* Check if this is a Userspace created context */
+ 	if (likely(kctx->filp)) {
+-		struct pid *pid_struct;
+-
+-		rcu_read_lock();
+-		pid_struct = find_get_pid(kctx->tgid);
+-		if (likely(pid_struct)) {
+-			struct task_struct *task = pid_task(pid_struct, PIDTYPE_PID);
+-
+-			if (likely(task)) {
+-				/* Take a reference on the task to avoid slow lookup
+-				 * later on from the page allocation loop.
+-				 */
+-				get_task_struct(task);
+-				kctx->task = task;
+-			} else {
+-				dev_err(kctx->kbdev->dev,
+-					"Failed to get task pointer for %s/%d",
+-					current->comm, current->pid);
+-				err = -ESRCH;
+-			}
+-
+-			put_pid(pid_struct);
+-		} else {
+-			dev_err(kctx->kbdev->dev,
+-				"Failed to get pid pointer for %s/%d",
+-				current->comm, current->pid);
+-			err = -ESRCH;
+-		}
+-		rcu_read_unlock();
+-
+-		if (unlikely(err))
+-			return err;
++		/* Keep a reference to the task directly. PID numbers are relative
++		 * to a PID namespace, so looking up current->tgid with
++		 * find_get_pid() can fail when the GPU is used from a container.
++		 */
++		get_task_struct(current);
++		kctx->task = current;
+ 	}
+ 
+ 	/* Check if this is a Userspace created context */
+diff --git a/vendor/mediatek/kernel_modules/gpu/gpu_mali/mali_valhall/mali-r32p1/drivers/gpu/arm/midgard/device/mali_kbase_device.c b/vendor/mediatek/kernel_modules/gpu/gpu_mali/mali_valhall/mali-r32p1/drivers/gpu/arm/midgard/device/mali_kbase_device.c
+index 03ca77b..f088ac3 100644
+--- a/vendor/mediatek/kernel_modules/gpu/gpu_mali/mali_valhall/mali-r32p1/drivers/gpu/arm/midgard/device/mali_kbase_device.c
++++ b/vendor/mediatek/kernel_modules/gpu/gpu_mali/mali_valhall/mali-r32p1/drivers/gpu/arm/midgard/device/mali_kbase_device.c
+@@ -191,22 +191,17 @@ static int mali_oom_notifier_handler(struct notifier_block *nb,
+ 	}
+ 
+ 	list_for_each_entry (kctx, &kbdev->kctx_list, kctx_list_link) {
+-		struct pid *pid_struct;
+-		struct task_struct *task;
++		struct task_struct *task = kctx->task;
+ 		unsigned long task_alloc_total =
+ 			KBASE_PAGES_TO_KIB(atomic_read(&(kctx->used_pages)));
+ 
+-		rcu_read_lock();
+-		pid_struct = find_get_pid(kctx->pid);
+-		task = pid_task(pid_struct, PIDTYPE_PID);
+-
++		/* kctx->task is held by a task reference for userspace contexts.
++		 * Do not resolve the stored PID: it may belong to another PID namespace.
++		 */
+ 		dev_err(kbdev->dev,
+ 			"OOM notifier: tsk %s  tgid (%u)  pid (%u) %lu kB\n",
+ 			task ? task->comm : "[null task]", kctx->tgid,
+ 			kctx->pid, task_alloc_total);
+-
+-		put_pid(pid_struct);
+-		rcu_read_unlock();
+ 	}
+ 
+ 	mutex_unlock(&kbdev->kctx_list_lock);
