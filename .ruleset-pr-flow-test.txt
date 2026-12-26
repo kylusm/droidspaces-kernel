@@ -1,1 +1,0 @@
-Temporary file used to verify the required pull-request workflow. It will be removed immediately.
