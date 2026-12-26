@@ -32,7 +32,7 @@ jobs:
           mkdir kernel-work
           cd kernel-work
           repo init -u https://github.com/oplus-mt6895/kernel_manifest.git -b cpa --depth=1
-          repo sync -c --no-tags --no-clone-bundle -j2
+          repo sync -c --no-tags --no-clone-bundle -j4
 
       - name: Apply Mali PID namespace fix
         working-directory: kernel-work
@@ -41,22 +41,26 @@ jobs:
           patch --dry-run -p1 < ../patches/mt6895-mali-panvk-pidns-fix.patch
           patch -p1 < ../patches/mt6895-mali-panvk-pidns-fix.patch
 
-      - name: Build GPU modules only
+      - name: Build Mali GPU modules only
         working-directory: kernel-work
         env:
-          BUILD_CONFIG: build.config
           SKIP_MRPROPER: "1"
-          MAKE_GOALS: modules
-          EXT_MODULES: vendor/mediatek/kernel_modules/gpu
           CCACHE_DIR: ${{ github.workspace }}/.ccache
         run: |
           set -euxo pipefail
-          # Build the kernel module ABI/symbol data needed by external modules,
-          # but do not build Image, DTBs, boot images, or unrelated vendor modules.
-          build/build.sh 2>&1 | tee gpu-build.log
 
-      - name: Package vendor_dlkm GPU modules
-        if: always()
+          # Keep the vendor's exact MT6895 defconfig and toolchain setup,
+          # but override its full-image goals and its unrelated vendor modules.
+          cat > build.config.gpu <<'EOF'
+          . "${ROOT_DIR}/build.config"
+          MAKE_GOALS="modules"
+          EXT_MODULES="vendor/mediatek/kernel_modules/gpu"
+          FILES=""
+          EOF
+
+          BUILD_CONFIG=build.config.gpu build/build.sh 2>&1 | tee gpu-build.log
+
+      - name: Package only Mali GPU modules
         working-directory: kernel-work
         run: |
           set -euxo pipefail
@@ -66,22 +70,32 @@ jobs:
             echo "::error::GPU module staging directory was not produced"
             exit 1
           fi
-          find "$MODULE_ROOT" -type f -name '*.ko' -print
-          if ! find "$MODULE_ROOT" -type f -name '*.ko' -print -quit | grep -q .; then
-            echo "::error::No kernel modules were produced"
-            exit 1
-          fi
-          mkdir -p ../artifacts/vendor_dlkm
-          cp -a "$STAGING/lib" ../artifacts/vendor_dlkm/
-          cp gpu-build.log ../artifacts/ 2>/dev/null || true
-          (cd ../artifacts/vendor_dlkm && zip -qr ../vendor_dlkm-gpu-modules.zip lib)
-          sha256sum ../artifacts/vendor_dlkm-gpu-modules.zip > ../artifacts/vendor_dlkm-gpu-modules.zip.sha256
 
-      - name: Upload vendor_dlkm artifact
-        if: always()
+          DEST="../artifacts/vendor_dlkm"
+          mkdir -p "$DEST"
+          for module in mali_kbase_mt6895.ko mali_mgm_mt6895.ko mali_prot_alloc_mt6895.ko; do
+            mapfile -t matches < <(find "$MODULE_ROOT" -type f -name "$module")
+            if [ "${#matches[@]}" -ne 1 ]; then
+              echo "::error::Expected exactly one $module, found ${#matches[@]}"
+              exit 1
+            fi
+            relative="${matches[0]#"$MODULE_ROOT"/}"
+            mkdir -p "$DEST/lib/modules/$(basename "$MODULE_ROOT")/$(dirname "$relative")"
+            cp "${matches[0]}" "$DEST/lib/modules/$(basename "$MODULE_ROOT")/$relative"
+          done
+
+          find "$DEST" -type f -name '*.ko' -print
+          test "$(find "$DEST" -type f -name '*.ko' | wc -l)" -eq 3
+          (cd ../artifacts && zip -qr vendor_dlkm-gpu-modules.zip vendor_dlkm)
+          sha256sum ../artifacts/vendor_dlkm-gpu-modules.zip > ../artifacts/vendor_dlkm-gpu-modules.zip.sha256
+          du -h ../artifacts/vendor_dlkm-gpu-modules.zip
+
+      - name: Upload Mali GPU modules
         uses: actions/upload-artifact@v4
         with:
           name: vendor_dlkm-mt6895-gpu
-          path: artifacts/
+          path: |
+            artifacts/vendor_dlkm-gpu-modules.zip
+            artifacts/vendor_dlkm-gpu-modules.zip.sha256
           if-no-files-found: error
-          compression-level: 1
+          compression-level: 0
