@@ -38,7 +38,7 @@ jobs:
         working-directory: kernel-work/kernel-5.10
         run: |
           set -euxo pipefail
-          git fetch --depth=1 origin 89aa4547139d1d7fbcd69cbce81c5b31cb11d8f7
+          git fetch --depth=1 https://github.com/oplus-mt6895/android_kernel_oplus_mt6895.git 89aa4547139d1d7fbcd69cbce81c5b31cb11d8f7
           git checkout --detach FETCH_HEAD
           grep -q '^SUBLEVEL = 260$' Makefile
           test -f drivers/misc/mediatek/mkp/mkp_demo.c
