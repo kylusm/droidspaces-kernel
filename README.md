@@ -10,7 +10,7 @@ Automated GitHub Actions build for the Oplus MT6895 kernel.
 
 ## Droidspaces configuration
 
-The workflow applies an MT6895-specific SYSVIPC KABI fix and the Linux 5.10 POSIX message-queue ABI patch, then enables the Droidspaces GKI-supported options in `kernel-5.10/arch/arm64/configs/gki_defconfig`.
+The workflow skips out-of-tree vendor-module builds (`SKIP_EXT_MODULES=1`); it still builds the kernel and its in-tree modules. The workflow applies an MT6895-specific SYSVIPC KABI fix and the Linux 5.10 POSIX message-queue ABI patch, then enables the Droidspaces GKI-supported options in `kernel-5.10/arch/arm64/configs/gki_defconfig`.
 
 The MT6895 SYSVIPC fix places the per-task semaphore/shared-memory state in unused `sched_entity` KABI slots 1–3. It deliberately preserves `task_struct` KABI slots 4–8, which are used by Oplus secureguard, and leaves Oplus scheduler vendor data intact.
 
