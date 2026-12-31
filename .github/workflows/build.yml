@@ -2,6 +2,9 @@ name: Build Droidspaces kernel
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - nftables-kernel-config
 
 permissions:
   contents: read
