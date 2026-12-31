@@ -222,11 +222,11 @@ jobs:
           # toolchain, ABI metadata, and pre-defconfig commands.
           . "${ROOT_DIR}/build.config"
           MAKE_GOALS="Image.gz mediatek/mt6895.dtb"
-          FILES="arch/arm64/boot/Image.gz arch/arm64/boot/dts/mediatek/mt6895.dtb"
           EXT_MODULES=""
           EXT_MODULES_MAKEFILE=""
           IN_KERNEL_MODULES=""
           SKIP_EXT_MODULES=1
+          SKIP_CP_KERNEL_HDR=1
           EOF
 
       - name: Build kernel image and DTB only
