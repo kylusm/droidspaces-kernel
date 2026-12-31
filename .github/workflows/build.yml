@@ -5,6 +5,9 @@ on:
   push:
     branches:
       - nftables-kernel-config
+  push:
+    branches:
+      - nftables-kernel-config
 
 permissions:
   contents: read
