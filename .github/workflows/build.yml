@@ -40,7 +40,11 @@ jobs:
           set -euxo pipefail
           git fetch --depth=1 origin 89aa4547139d1d7fbcd69cbce81c5b31cb11d8f7
           git checkout --detach FETCH_HEAD
-          grep -q '^SUBLEVEL = 260
+          grep -q '^SUBLEVEL = 260$' Makefile
+          test -f drivers/misc/mediatek/mkp/mkp_demo.c
+          test -f kernel/configs/oplus6895.config
+          echo "Pinned MT6895 kernel source at 89aa4547139d1d7fbcd69cbce81c5b31cb11d8f7 (5.10.260)."
+
       - name: Apply MT6895 ABI and KernelSU-compatible MKP patches
         working-directory: kernel-work/kernel-5.10
         run: |
