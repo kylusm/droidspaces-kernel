@@ -316,7 +316,6 @@ jobs:
           path: artifacts/
           if-no-files-found: warn
           compression-level: 1
- Makefile
           test -f drivers/misc/mediatek/mkp/mkp_demo.c
           test -f kernel/configs/oplus6895.config
           echo "Pinned MT6895 kernel source at 89aa4547139d1d7fbcd69cbce81c5b31cb11d8f7 (5.10.260)."
