@@ -209,11 +209,12 @@ jobs:
               print(f"  # {key} is not set")
           PY
 
-      - name: Build kernel, DTB and modules
+      - name: Build kernel, DTB and in-tree modules (skip vendor modules)
         working-directory: kernel-work
         env:
           BUILD_CONFIG: build.config
           CCACHE_DIR: ${{ github.workspace }}/.ccache
+          SKIP_EXT_MODULES: "1"
         run: |
           set -o pipefail
           build/build.sh 2>&1 | tee build.log
