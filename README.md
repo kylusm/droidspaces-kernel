@@ -22,7 +22,7 @@ Intentionally not enabled:
 
 ## Build
 
-The workflow is started manually from the Actions tab; pushes do not trigger builds. The `droidspaces-mt6895-kernel` artifact contains only `Image.gz`, `mt6895.dtb`, the build log, and the synced manifest. The original `boot.img` is kept outside this public repository and is used locally when packaging the final boot image.
+The workflow is started manually from the Actions tab; pushes do not trigger builds. It reuses the device build configuration but overrides the make targets to compile only `Image.gz` and `mediatek/mt6895.dtb`. Kernel modules and external vendor modules are not built or installed. The `droidspaces-mt6895-kernel` artifact contains `Image.gz`, `mt6895.dtb`, the build log, and the synced manifest. AnyKernel3 packaging is a separate step and must be configured for the target device's actual boot/vendor_boot layout; the original boot image is not stored in this repository.
 
 
 ## nftables
