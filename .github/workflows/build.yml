@@ -38,12 +38,12 @@ jobs:
         working-directory: kernel-work/kernel-5.10
         run: |
           set -euxo pipefail
-          git fetch --depth=1 https://github.com/oplus-mt6895/android_kernel_oplus_mt6895.git 89aa4547139d1d7fbcd69cbce81c5b31cb11d8f7
+          git fetch --depth=1 https://github.com/oplus-mt6895/android_kernel_oplus_mt6895.git 88df7d811263b8d303a03b608012888e2694b2cf
           git checkout --detach FETCH_HEAD
           grep -q '^SUBLEVEL = 260$' Makefile
           test -f drivers/misc/mediatek/mkp/mkp_demo.c
           test -f kernel/configs/oplus6895.config
-          echo "Pinned MT6895 kernel source at 89aa4547139d1d7fbcd69cbce81c5b31cb11d8f7 (5.10.260)."
+          echo "Pinned MT6895 kernel source at 88df7d811263b8d303a03b608012888e2694b2cf (5.10.260)."
 
       - name: Apply MT6895 ABI and KernelSU-compatible MKP patches
         working-directory: kernel-work/kernel-5.10
