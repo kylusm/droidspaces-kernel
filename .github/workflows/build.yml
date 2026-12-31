@@ -213,10 +213,27 @@ jobs:
               print(f"  # {key} is not set")
           PY
 
-      - name: Build kernel, DTB and modules
+      - name: Create kernel-only build config
+        working-directory: kernel-work
+        run: |
+          cat > build.config.kernel-only <<'EOF'
+          # Reuse the device build configuration, but compile only the kernel
+          # image and MT6895 DTB. Keep the existing kernel configuration,
+          # toolchain, ABI metadata, and pre-defconfig commands.
+          . "${ROOT_DIR}/build.config"
+          MAKE_GOALS="Image.gz mediatek/mt6895.dtb"
+          FILES="arch/arm64/boot/Image.gz arch/arm64/boot/dts/mediatek/mt6895.dtb"
+          EXT_MODULES=""
+          EXT_MODULES_MAKEFILE=""
+          IN_KERNEL_MODULES=""
+          SKIP_EXT_MODULES=1
+          EOF
+
+      - name: Build kernel image and DTB only
         working-directory: kernel-work
         env:
-          BUILD_CONFIG: build.config
+          BUILD_CONFIG: build.config.kernel-only
+          SKIP_EXT_MODULES: "1"
           CCACHE_DIR: ${{ github.workspace }}/.ccache
         run: |
           set -o pipefail
@@ -295,15 +312,6 @@ jobs:
           if [ -d kernel-work/out ]; then
             find kernel-work/out -type f -path '*/dist/Image.gz' -exec cp --parents {} artifacts/ \;
             find kernel-work/out -type f -path '*/dist/mt6895.dtb' -exec cp --parents {} artifacts/ \;
-            MKP_MODULE="$(find kernel-work/out -type f -path '*/lib/modules/*/kernel/drivers/misc/mediatek/mkp/mkp.ko' -print -quit)"
-            if [ -z "$MKP_MODULE" ]; then
-              echo "::warning::Built mkp.ko was not found; kernel compilation may have failed before module collection"
-            else
-              mkdir -p artifacts/modules
-              install -m 0644 "$MKP_MODULE" artifacts/modules/mkp.ko
-              sha256sum artifacts/modules/mkp.ko > artifacts/modules/mkp.ko.sha256
-              echo "Collected patched MKP module from $MKP_MODULE"
-            fi
           fi
           [ ! -f kernel-work/build.log ] || cp kernel-work/build.log artifacts/
           [ ! -f kernel-work/.repo/manifest.xml ] || cp kernel-work/.repo/manifest.xml artifacts/
