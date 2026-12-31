@@ -23,3 +23,10 @@ Intentionally not enabled:
 ## Build
 
 The workflow is started manually from the Actions tab; pushes do not trigger builds. The `droidspaces-mt6895-kernel` artifact contains only `Image.gz`, `mt6895.dtb`, the build log, and the synced manifest. The original `boot.img` is kept outside this public repository and is used locally when packaging the final boot image.
+
+
+## nftables
+
+The build workflow enables the Linux 5.10 nftables core (`NF_TABLES`), mixed IPv4/IPv6 `inet` tables, `netdev` tables, NAT, conntrack expressions, counters, limits, logging, masquerade, redirect, queue, reject, compatibility, socket, TPROXY, and common set/object expressions. These options are built into the kernel (`=y`) so the feature does not depend on separately packaging nftables kernel modules.
+
+The workflow verifies the resolved `.config` after Kconfig processing. The Android userspace still needs an `nft` binary compatible with the kernel's nf_tables netlink API.
