@@ -14,7 +14,7 @@ The workflow applies an MT6895-specific SYSVIPC KABI fix and the Linux 5.10 POSI
 
 The MT6895 SYSVIPC fix places the per-task semaphore/shared-memory state in unused `sched_entity` KABI slots 1–3. It deliberately preserves `task_struct` KABI slots 4–8, which are used by Oplus secureguard, and leaves Oplus scheduler vendor data intact.
 
-Enabled: SYSVIPC, POSIX message queues, PID/IPC namespaces, devtmpfs, addrtype match, user namespaces, IPv6 NAT, macvlan, and tmpfs ACL/xattrs.
+Enabled: SYSVIPC, POSIX message queues, PID/IPC namespaces, devtmpfs, addrtype match, user namespaces, IPv6 NAT, macvlan, and tmpfs ACL/xattrs.\n\nThe workflow also enables built-in nftables support for inet, netdev, and ARP families, with conntrack, NAT/masquerade, reject, logging, limit, queue, quota, hash, socket, TPROXY, and compatibility expressions. The final generated `.config` is checked to ensure these options remain enabled.
 
 Intentionally not enabled:
 - Owner-mapped bind mounts: not supported by this 5.10 kernel.
